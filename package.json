@@ -6,14 +6,35 @@
   "license": "GPL-3.0-or-later",
   "private": false,
   "exports": {
-    "./api": { "types": "./dist/api/index.d.ts", "default": "./dist/api/index.js" },
-    "./web/core": { "types": "./dist/web/core.d.ts", "import": "./dist/web/core.mjs", "require": "./dist/web/core.js" },
-    "./web": { "types": "./dist/web/index.d.ts", "import": "./dist/web/index.mjs", "require": "./dist/web/index.js" },
-    "./seed": { "types": "./dist/seed/index.d.ts", "default": "./dist/seed/index.js" },
+    "./api": {
+      "types": "./dist/api/index.d.ts",
+      "default": "./dist/api/index.js"
+    },
+    "./web/core": {
+      "types": "./dist/web/core.d.ts",
+      "import": "./dist/web/core.mjs",
+      "require": "./dist/web/core.js"
+    },
+    "./web": {
+      "types": "./dist/web/index.d.ts",
+      "import": "./dist/web/index.mjs",
+      "require": "./dist/web/index.js"
+    },
+    "./seed": {
+      "types": "./dist/seed/index.d.ts",
+      "default": "./dist/seed/index.js"
+    },
     "./messages/*": "./messages/*",
     "./package.json": "./package.json"
   },
-  "files": ["dist", "messages", "templates", "i18n", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "messages",
+    "templates",
+    "i18n",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.api.json && tsup && tsc -p tsconfig.web.json --emitDeclarationOnly",
     "clean": "rm -rf dist",
@@ -52,32 +73,84 @@
     "zod": "^4.4.3"
   },
   "peerDependenciesMeta": {
-    "@carlonicora/nestjs-neo4jsonapi": { "optional": true },
-    "@carlonicora/nextjs-jsonapi": { "optional": true },
-    "@hookform/resolvers": { "optional": true },
-    "@nestjs/bullmq": { "optional": true },
-    "@nestjs/common": { "optional": true },
-    "@nestjs/config": { "optional": true },
-    "@nestjs/core": { "optional": true },
-    "@nestjs/event-emitter": { "optional": true },
-    "@tanstack/react-table": { "optional": true },
-    "bullmq": { "optional": true },
-    "class-transformer": { "optional": true },
-    "class-validator": { "optional": true },
-    "date-fns": { "optional": true },
-    "fastify": { "optional": true },
-    "lucide-react": { "optional": true },
-    "nestjs-cls": { "optional": true },
-    "nestjs-i18n": { "optional": true },
-    "next": { "optional": true },
-    "next-intl": { "optional": true },
-    "react": { "optional": true },
-    "react-dom": { "optional": true },
-    "react-hook-form": { "optional": true },
-    "reflect-metadata": { "optional": true },
-    "rxjs": { "optional": true },
-    "uuid": { "optional": true },
-    "zod": { "optional": true }
+    "@carlonicora/nestjs-neo4jsonapi": {
+      "optional": true
+    },
+    "@carlonicora/nextjs-jsonapi": {
+      "optional": true
+    },
+    "@hookform/resolvers": {
+      "optional": true
+    },
+    "@nestjs/bullmq": {
+      "optional": true
+    },
+    "@nestjs/common": {
+      "optional": true
+    },
+    "@nestjs/config": {
+      "optional": true
+    },
+    "@nestjs/core": {
+      "optional": true
+    },
+    "@nestjs/event-emitter": {
+      "optional": true
+    },
+    "@tanstack/react-table": {
+      "optional": true
+    },
+    "bullmq": {
+      "optional": true
+    },
+    "class-transformer": {
+      "optional": true
+    },
+    "class-validator": {
+      "optional": true
+    },
+    "date-fns": {
+      "optional": true
+    },
+    "fastify": {
+      "optional": true
+    },
+    "lucide-react": {
+      "optional": true
+    },
+    "nestjs-cls": {
+      "optional": true
+    },
+    "nestjs-i18n": {
+      "optional": true
+    },
+    "next": {
+      "optional": true
+    },
+    "next-intl": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "react-hook-form": {
+      "optional": true
+    },
+    "reflect-metadata": {
+      "optional": true
+    },
+    "rxjs": {
+      "optional": true
+    },
+    "uuid": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@carlonicora/nestjs-neo4jsonapi": "^8.35.0",
@@ -135,7 +208,19 @@
     "vitest": "^5.1.0",
     "zod": "^4.6.7"
   },
-  "keywords": ["nestjs", "nextjs", "jsonapi", "neo4j", "tasks", "todos"],
-  "repository": { "type": "git", "url": "https://github.com/carlonicora/nja-todos" },
-  "publishConfig": { "access": "public" }
+  "keywords": [
+    "nestjs",
+    "nextjs",
+    "jsonapi",
+    "neo4j",
+    "tasks",
+    "todos"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/carlonicora/nja-todos"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }
