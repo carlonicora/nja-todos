@@ -1,0 +1,132 @@
+{
+  "task": {
+    "my_tasks": "I miei Task",
+    "my_created_tasks": "Task creati da me",
+    "priorities": "{priority, select, low {Bassa} medium {Media} high {Alta} other {N/A}}",
+    "actions": {
+      "copy_link": "Copia link al task"
+    },
+    "messages": {
+      "saved_title": "Task salvato",
+      "saved_description": "Il task {name} è stato salvato con successo",
+      "not_found": "Task non trovato",
+      "not_found_description": "È stato eliminato, oppure non puoi aprirlo da qui."
+    },
+    "edit": "Modifica task",
+    "create": "Crea Task",
+    "read_only": "Puoi leggere questo task ma non modificarlo.",
+    "views": {
+      "list": "Task",
+      "matrix": "Matrice"
+    },
+    "filter": {
+      "completed": "Completati",
+      "overdue": "In ritardo",
+      "priority": "Priorità",
+      "clear": "Rimuovi filtri"
+    },
+    "fields": {
+      "name": {
+        "error": "Il nome del task è obbligatorio",
+        "label": "Nome task",
+        "placeholder": "Inserisci il nome del task"
+      },
+      "owner": {
+        "label": "Creato da"
+      },
+      "priority": {
+        "label": "Priorità",
+        "placeholder": "Seleziona priorità",
+        "none": "Nessuna priorità"
+      },
+      "assignee": {
+        "label": "Assegnatario",
+        "placeholder": "Seleziona assegnatario",
+        "clear": "Rimuovi assegnatario"
+      },
+      "due_date": {
+        "label": "Data di scadenza",
+        "placeholder": "Seleziona data di scadenza"
+      },
+      "description": {
+        "label": "Note"
+      },
+      "relationships": {
+        "label": "Relazioni"
+      },
+      "related": {
+        "required": "Questo collegamento è obbligatorio"
+      },
+      "created_at": {
+        "label": "Creato"
+      },
+      "updated_at": {
+        "label": "Aggiornato"
+      }
+    },
+    "buttons": {
+      "mark_complete": "Segna come completato",
+      "completed": "Completato"
+    },
+    "eisenhower": {
+      "do": "Fai: Urgente e Importante",
+      "defer": "Rinvia: Non Urgente e Importante",
+      "delegate": "Delega: Urgente e Non Importante",
+      "delete": "Elimina: Non Urgente e Non Importante"
+    },
+    "eisenhower_matrix": "Matrice",
+    "tabs": {
+      "comments": "Commenti"
+    },
+    "delete": {
+      "title": "Elimina task",
+      "subtitle": "Eliminare \"{name}\"?",
+      "description": "Il task e i suoi commenti verranno eliminati. L'operazione non si può annullare."
+    },
+    "errors": {
+      "load": "Impossibile aprire il task",
+      "save": "Impossibile salvare il task",
+      "copy_link": "Impossibile copiare il link"
+    }
+  },
+  "taskcomment": {
+    "buttons": {
+      "comment": "Commenta",
+      "edit": "Modifica commento",
+      "save": "Salva",
+      "cancel": "Annulla"
+    },
+    "placeholder": "Scrivi un commento…",
+    "delete": {
+      "title": "Elimina commento",
+      "subtitle": "Eliminare questo commento?",
+      "description": "Il commento verrà eliminato. L'operazione non si può annullare."
+    },
+    "errors": {
+      "save": "Impossibile salvare il commento"
+    }
+  },
+  "notification": {
+    "task_assigned": {
+      "title": "Nuovo Task Assegnato",
+      "description": "<strong>{actor}</strong> ti ha assegnato il task <strong>{message}</strong>",
+      "buttons": {
+        "action": "Leggi"
+      }
+    },
+    "task_completed": {
+      "title": "Task Completato",
+      "description": "<strong>{actor}</strong> ha completato il task <strong>{message}</strong>",
+      "buttons": {
+        "action": "Vai al Task"
+      }
+    },
+    "task_commented_on": {
+      "title": "Nuovo Commento sul Task",
+      "description": "<strong>{actor}</strong> ha lasciato un nuovo commento sul task <strong>{message}</strong> che stai seguendo",
+      "buttons": {
+        "action": "Leggi Commento"
+      }
+    }
+  }
+}

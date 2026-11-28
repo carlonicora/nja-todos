@@ -1,0 +1,35 @@
+import type { ModuleWithPermissions } from "@carlonicora/nextjs-jsonapi/core";
+import type { TaskInterface } from "../task/data/TaskInterface";
+
+/** The linked record a task list or a new task is scoped to: a relationship key and the record id. */
+export type TaskScope = { key: string; id: string };
+
+export interface TodosWebRelationshipConfig {
+  key: string;
+  module: () => ModuleWithPermissions;
+  cardinality: "one" | "many";
+  required?: boolean;
+  immutable?: boolean;
+  readOnly?: boolean;
+  dtoKey?: string;
+}
+
+export interface TodosWebConfig {
+  relationships: TodosWebRelationshipConfig[];
+  /** The app path of a task's page. Undefined (no function, or no path for this task) hides "copy link". */
+  taskPath?: (task: TaskInterface) => string | undefined;
+  pageUrl?: string;
+}
+
+// Stored on globalThis so the CommonJS and ESM builds of the package share one configuration.
+const KEY = Symbol.for("nja-todos.config");
+
+export function configureTodos(config: TodosWebConfig): void {
+  (globalThis as unknown as Record<symbol, unknown>)[KEY] = config;
+}
+
+export function getTodosConfig(): TodosWebConfig {
+  const config = (globalThis as unknown as Record<symbol, unknown>)[KEY] as TodosWebConfig | undefined;
+  if (!config) throw new Error("nja-todos: configureTodos() was not called");
+  return config;
+}

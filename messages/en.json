@@ -1,0 +1,132 @@
+{
+  "task": {
+    "my_tasks": "My tasks",
+    "my_created_tasks": "Tasks I created",
+    "priorities": "{priority, select, low {Low} medium {Medium} high {High} other {None}}",
+    "actions": {
+      "copy_link": "Copy link to task"
+    },
+    "messages": {
+      "saved_title": "Task saved",
+      "saved_description": "The task {name} has been saved",
+      "not_found": "Task not found",
+      "not_found_description": "It was deleted, or you cannot open it from here."
+    },
+    "edit": "Edit task",
+    "create": "Create task",
+    "read_only": "You can read this task but not change it.",
+    "views": {
+      "list": "Tasks",
+      "matrix": "Matrix"
+    },
+    "filter": {
+      "completed": "Completed",
+      "overdue": "Overdue",
+      "priority": "Priority",
+      "clear": "Clear filters"
+    },
+    "fields": {
+      "name": {
+        "error": "The task name is required",
+        "label": "Task name",
+        "placeholder": "Enter the task name"
+      },
+      "owner": {
+        "label": "Created by"
+      },
+      "priority": {
+        "label": "Priority",
+        "placeholder": "Select priority",
+        "none": "No priority"
+      },
+      "assignee": {
+        "label": "Assignee",
+        "placeholder": "Select assignee",
+        "clear": "Remove assignee"
+      },
+      "due_date": {
+        "label": "Due date",
+        "placeholder": "Select due date"
+      },
+      "description": {
+        "label": "Notes"
+      },
+      "relationships": {
+        "label": "Links"
+      },
+      "related": {
+        "required": "This link is required"
+      },
+      "created_at": {
+        "label": "Created"
+      },
+      "updated_at": {
+        "label": "Updated"
+      }
+    },
+    "buttons": {
+      "mark_complete": "Mark as completed",
+      "completed": "Completed"
+    },
+    "eisenhower": {
+      "do": "Do: urgent and important",
+      "defer": "Schedule: not urgent and important",
+      "delegate": "Delegate: urgent and not important",
+      "delete": "Drop: not urgent and not important"
+    },
+    "eisenhower_matrix": "Matrix",
+    "tabs": {
+      "comments": "Comments"
+    },
+    "delete": {
+      "title": "Delete task",
+      "subtitle": "Delete \"{name}\"?",
+      "description": "The task and its comments will be deleted. This cannot be undone."
+    },
+    "errors": {
+      "load": "The task could not be opened",
+      "save": "The task could not be saved",
+      "copy_link": "The link could not be copied"
+    }
+  },
+  "taskcomment": {
+    "buttons": {
+      "comment": "Comment",
+      "edit": "Edit comment",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "placeholder": "Write a comment…",
+    "delete": {
+      "title": "Delete comment",
+      "subtitle": "Delete this comment?",
+      "description": "The comment will be deleted. This cannot be undone."
+    },
+    "errors": {
+      "save": "The comment could not be saved"
+    }
+  },
+  "notification": {
+    "task_assigned": {
+      "title": "New Task Assigned",
+      "description": "<strong>{actor}</strong> assigned you the task <strong>{message}</strong>",
+      "buttons": {
+        "action": "Open task"
+      }
+    },
+    "task_completed": {
+      "title": "Task completed",
+      "description": "<strong>{actor}</strong> completed the task <strong>{message}</strong>",
+      "buttons": {
+        "action": "Go to task"
+      }
+    },
+    "task_commented_on": {
+      "title": "New Comment on Task",
+      "description": "<strong>{actor}</strong> commented on the task <strong>{message}</strong> you are following",
+      "buttons": {
+        "action": "Read comment"
+      }
+    }
+  }
+}

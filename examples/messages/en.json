@@ -1,0 +1,7 @@
+{
+  "entities": {
+    "projects": "{count, plural, =1 {Project} other {Projects}}",
+    "tasks": "{count, plural, =1 {Task} other {Tasks}}",
+    "taskcomments": "{count, plural, =1 {Comment} other {Comments}}"
+  }
+}

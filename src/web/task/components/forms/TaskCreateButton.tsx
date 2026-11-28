@@ -1,0 +1,38 @@
+"use client";
+
+import { Button } from "@carlonicora/nextjs-jsonapi/components";
+import { useCurrentUserContext } from "@carlonicora/nextjs-jsonapi/contexts";
+import { Action } from "@carlonicora/nextjs-jsonapi/core";
+import { useTranslations } from "next-intl";
+import { getTodosConfig } from "../../../config/todos.config";
+import { getTodosUiConfig } from "../../../config/todos.ui.config";
+import { TodosModules } from "../../../todos.modules";
+import { useTaskContext } from "../../contexts/TaskContext";
+
+/** Opens the editor on a new task; the provider's scope prefills its link. Hidden when a required `one`
+ *  link can be neither prefilled by the scope nor picked with a selector the app injected: the editor
+ *  could never create that task. */
+export function TaskCreateButton() {
+  const t = useTranslations();
+  const { setNewTask, scope } = useTaskContext();
+  const { hasPermissionToModule } = useCurrentUserContext();
+
+  if (!hasPermissionToModule({ module: TodosModules.Task, action: Action.Create })) return null;
+
+  const selectors = getTodosUiConfig().selectors ?? {};
+  const unpickable = getTodosConfig().relationships.some(
+    (relationship) =>
+      relationship.required &&
+      relationship.cardinality === "one" &&
+      !relationship.readOnly &&
+      relationship.key !== scope?.key &&
+      !selectors[relationship.key],
+  );
+  if (unpickable) return null;
+
+  return (
+    <Button data-testid="task-create" size="sm" onClick={() => setNewTask()} variant={`outline`}>
+      {t(`task.create`)}
+    </Button>
+  );
+}

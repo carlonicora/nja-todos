@@ -1,0 +1,13 @@
+{
+  "notification": {
+    "task_assigned": { "title": "Nuovo Task Assegnato", "message": "{actor} ti ha assegnato il task «{task}»" },
+    "task_completed": { "title": "Task Completato", "message": "{actor} ha completato il task «{task}»" },
+    "task_commented_on": { "title": "Nuovo Commento sul Task", "message": "{actor} ha commentato il task «{task}»" },
+    "unknown_actor": "Qualcuno"
+  },
+  "email": {
+    "taskAssigned": { "subject": "{actor} ti ha assegnato il task «{task}»" },
+    "taskCompleted": { "subject": "{actor} ha completato il task «{task}»" },
+    "taskCommented": { "subject": "{actor} ha commentato il task «{task}»" }
+  }
+}
