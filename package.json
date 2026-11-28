@@ -80,7 +80,7 @@
     "zod": { "optional": true }
   },
   "devDependencies": {
-    "@carlonicora/nestjs-neo4jsonapi": "^8.34.0",
+    "@carlonicora/nestjs-neo4jsonapi": "^8.35.0",
     "@carlonicora/nextjs-jsonapi": "^6.45.1",
     "@eslint/eslintrc": "^3.3.7",
     "@eslint/js": "^9.39.5",
