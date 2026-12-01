@@ -57,6 +57,8 @@ type RelatedValues = Record<string, EntityValue | EntityValue[] | undefined>;
 
 type TaskEditorProps = {
   extraTabs?: Array<{ key: string; label: string; content: (task: TaskInterface) => ReactNode }>;
+  /** Links a new task starts with, by relationship key. Unlike the scope, their selectors stay shown and editable. */
+  newTaskLinks?: Record<string, EntityValue>;
 };
 
 /** The ids the API expects for every link the editor can write. The scope's and the immutable links are
@@ -75,7 +77,7 @@ function toRelatedIds(
   return response;
 }
 
-export function TaskEditor({ extraTabs }: TaskEditorProps) {
+export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
   const { task, scope, setCurrentTask, taskEditorShown, setTaskEditorShown, hideTaskEditor } = useTaskContext();
   const { currentUser, hasPermissionToModule } = useCurrentUserContext();
   const t = useTranslations();
@@ -110,6 +112,9 @@ export function TaskEditor({ extraTabs }: TaskEditorProps) {
       } else if (scope?.key === key) {
         const value = { id: scope.id, name: "" };
         related[key] = relationship.cardinality === "many" ? [value] : value;
+      } else if (newTaskLinks?.[key]) {
+        const value = newTaskLinks[key];
+        related[key] = relationship.cardinality === "many" ? [value] : value;
       } else {
         related[key] = relationship.cardinality === "many" ? [] : undefined;
       }
@@ -134,7 +139,7 @@ export function TaskEditor({ extraTabs }: TaskEditorProps) {
           : undefined,
       related: related,
     };
-  }, [task, currentUser, scope]);
+  }, [task, currentUser, scope, newTaskLinks]);
 
   const relatedSchema: Record<string, z.ZodTypeAny> = {};
   for (const relationship of relationships) {

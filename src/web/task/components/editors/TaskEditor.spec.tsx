@@ -471,6 +471,43 @@ describe("TaskEditor", () => {
     await waitFor(() => expect(screen.getByTestId("modal-button-create")).not.toBeDisabled());
   });
 
+  it("newTaskLinks prefills a new task's link and keeps its selector shown", async () => {
+    configureTodosUi({
+      selectors: {
+        campaign: ({ form, id }) => (
+          <button
+            type="button"
+            data-testid="campaign-selector"
+            data-value={(form.watch(id) as { name?: string } | undefined)?.name ?? ""}
+            onClick={() =>
+              form.setValue(id, { id: "9b2f2d0f-3a5c-4d7e-8b8c-2e3f4a5b6c7d", name: "Other" }, { shouldDirty: true })
+            }
+          />
+        ),
+      },
+    });
+    mocks.hasPermission.mockReturnValue(true);
+    function NewOpener() {
+      const { setNewTask } = useTaskContext();
+      return <button data-testid="open-new" onClick={() => setNewTask()} />;
+    }
+    const links = { campaign: { id: "8a1e1c9e-2f4b-4c6d-9a7b-1d2e3f4a5b6c", name: "Eclipse" } };
+    render(
+      <TaskProvider>
+        <NewOpener />
+        <TaskEditor newTaskLinks={links} />
+      </TaskProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("open-new"));
+    fireEvent.change(await screen.findByTestId("task-editor-name"), { target: { value: "Fresh" } });
+    expect(screen.getByTestId("campaign-selector").getAttribute("data-value")).toBe("Eclipse");
+    await waitFor(() => expect(screen.getByTestId("modal-button-create")).not.toBeDisabled());
+
+    fireEvent.click(screen.getByTestId("campaign-selector"));
+    await waitFor(() => expect(screen.getByTestId("campaign-selector").getAttribute("data-value")).toBe("Other"));
+  });
+
   it("closing an unsaved new task with a name and notes discards it without asking (spec call 9)", async () => {
     mocks.hasPermission.mockReturnValue(true);
     renderEditor();
