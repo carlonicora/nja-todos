@@ -1,3 +1,9 @@
+## [1.1.0](https://github.com/carlonicora/nja-todos/compare/v1.0.0...v1.1.0) (2026-12-01)
+
+### 🚀 Features
+
+* TaskEditor takes newTaskLinks, links a new task starts with; unlike the scope, their pickers stay shown so the user can change them ([f28139f](https://github.com/carlonicora/nja-todos/commit/f28139ff3280e11c9ff08f0a825ef2a4c2bfefd9))
+
 ## 1.0.0 (2026-11-28)
 
 ### 🚀 Features

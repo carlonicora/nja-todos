@@ -1,6 +1,6 @@
 {
   "name": "@carlonicora/nja-todos",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Tasks and task comments for nestjs-neo4jsonapi + nextjs-jsonapi apps, plugged in by configuration",
   "author": "Carlo Nicora",
   "license": "GPL-3.0-or-later",
