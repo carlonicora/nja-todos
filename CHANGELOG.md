@@ -1,3 +1,9 @@
+## [1.1.1](https://github.com/carlonicora/nja-todos/compare/v1.1.0...v1.1.1) (2026-12-02)
+
+### ♻️ Chores
+
+* **deps:** @types/node is now ^24.19.4, so the types match the Node 24 runtime instead of offering Node 26 APIs ([f43e00a](https://github.com/carlonicora/nja-todos/commit/f43e00ad06072124de7899eb59b21f696b67e774))
+
 ## [1.1.0](https://github.com/carlonicora/nja-todos/compare/v1.0.0...v1.1.0) (2026-12-01)
 
 ### 🚀 Features
