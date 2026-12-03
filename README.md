@@ -8,7 +8,7 @@ Tasks and Task Comments for apps built on `@carlonicora/nestjs-neo4jsonapi` and 
 
 | Requirement | Version or note |
 |---|---|
-| `@carlonicora/nestjs-neo4jsonapi` | 8.35.0 or later, the release that added `registerEmailTemplateDirectory` and `registerI18nDirectory` |
+| `@carlonicora/nestjs-neo4jsonapi` | 8.42.0 or later, the release that lets Task and TaskComment register with the graph registry together with their own services |
 | `@carlonicora/nextjs-jsonapi` | 6.45.1 or later |
 | A worker process | the API started in worker mode. Notifications and emails are sent by a queue processor that runs only there |
 | Redis and Neo4j | Redis holds the queue. The libraries already need both |
@@ -21,7 +21,7 @@ The package has no `dependencies`. Every peer is optional: an app installs the p
 
 | Package | Range | Half |
 |---|---|---|
-| `@carlonicora/nestjs-neo4jsonapi` | `^8.35.0` | API |
+| `@carlonicora/nestjs-neo4jsonapi` | `^8.42.0` | API |
 | `@carlonicora/nextjs-jsonapi` | `^6.45.1` | Web |
 | `@hookform/resolvers` | `^7.0.6` | Web |
 | `@nestjs/bullmq` | `^12.0.2` | API |
