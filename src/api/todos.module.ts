@@ -96,8 +96,14 @@ export class TodosModule implements OnModuleInit {
     if (this.config.catalogue) {
       // Resolved here, never in the constructor (moduleRef.get there returns Nest's placeholder).
       const graph = this.moduleRef.get(GraphDescriptorRegistry, { strict: false });
-      graph.register({ descriptor: this.taskDescriptor, moduleId: TODOS_MODULE_IDS.Task });
-      graph.register({ descriptor: this.commentDescriptor, moduleId: TODOS_MODULE_IDS.TaskComment });
+      const taskService = this.moduleRef.get(TaskService, { strict: false });
+      const commentService = this.moduleRef.get(TaskCommentService, { strict: false });
+      graph.register({ descriptor: this.taskDescriptor, moduleId: TODOS_MODULE_IDS.Task, service: taskService });
+      graph.register({
+        descriptor: this.commentDescriptor,
+        moduleId: TODOS_MODULE_IDS.TaskComment,
+        service: commentService,
+      });
     }
   }
 }
