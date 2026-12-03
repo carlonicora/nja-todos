@@ -1,3 +1,9 @@
+## [1.1.3](https://github.com/carlonicora/nja-todos/compare/v1.1.2...v1.1.3) (2026-12-03)
+
+### 📚 Documentation
+
+* the README lists @carlonicora/nestjs-neo4jsonapi 8.42.0 or later as the required version, matching package.json ([8b86711](https://github.com/carlonicora/nja-todos/commit/8b86711288d7bb661feb8f93b3a7dd66eadb760e))
+
 ## [1.1.2](https://github.com/carlonicora/nja-todos/compare/v1.1.1...v1.1.2) (2026-12-03)
 
 ### 🐛 Bug Fixes
