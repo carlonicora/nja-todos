@@ -1,3 +1,9 @@
+## [1.1.2](https://github.com/carlonicora/nja-todos/compare/v1.1.1...v1.1.2) (2026-12-03)
+
+### 🐛 Bug Fixes
+
+* with a catalogue set, Task and TaskComment register with the graph registry together with their own services (TaskService, TaskCommentService), so the AI tools use those services; the package now needs @carlonicora/nestjs-neo4jsonapi 8.42.0 or later ([c71c3df](https://github.com/carlonicora/nja-todos/commit/c71c3dfa28f162d6c886ab9df37ae4ff64b04a52))
+
 ## [1.1.1](https://github.com/carlonicora/nja-todos/compare/v1.1.0...v1.1.1) (2026-12-02)
 
 ### ♻️ Chores
