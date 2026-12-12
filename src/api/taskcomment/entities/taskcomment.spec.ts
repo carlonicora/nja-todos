@@ -12,6 +12,18 @@ describe("buildTaskCommentDescriptor", () => {
     entityDescriptorRegistry.unregister("taskcomments");
   });
 
+  it("with isProjection, builds another view of TaskComment that registers neither the label nor the type", () => {
+    const descriptor = buildTaskCommentDescriptor(base, { isProjection: true });
+    expect(descriptor.isProjection).toBe(true);
+    expect(entityTenancyRegistry.get("TaskComment")).toBeUndefined();
+    expect(entityDescriptorRegistry.get("taskcomments")).toBeUndefined();
+  });
+
+  it("without options, owns TaskComment: it registers the label", () => {
+    buildTaskCommentDescriptor(base);
+    expect(entityTenancyRegistry.get("TaskComment")).toBeDefined();
+  });
+
   it("declares the rich-text content with no fulltext index", () => {
     const descriptor = buildTaskCommentDescriptor(base);
     expect(descriptor.fields).toMatchObject({

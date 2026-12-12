@@ -20,6 +20,20 @@ describe("buildTaskDescriptor", () => {
     entityDescriptorRegistry.unregister("tasks");
   });
 
+  it("with isProjection, builds another view of Task that registers neither the label nor the type", () => {
+    // An app that builds a second copy only so a tool can read it (generate-rbac-paths) must not
+    // let that copy decide what a relationship write to Task is checked against.
+    const descriptor = buildTaskDescriptor(base, { isProjection: true });
+    expect(descriptor.isProjection).toBe(true);
+    expect(entityTenancyRegistry.get("Task")).toBeUndefined();
+    expect(entityDescriptorRegistry.get("tasks")).toBeUndefined();
+  });
+
+  it("without options, owns Task: it registers the label", () => {
+    buildTaskDescriptor(base);
+    expect(entityTenancyRegistry.get("Task")).toBeDefined();
+  });
+
   it("declares the fixed fields", () => {
     const descriptor = buildTaskDescriptor(base);
     expect(descriptor.fields).toMatchObject({

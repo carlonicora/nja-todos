@@ -40,6 +40,15 @@ function validateConfig(config: TodosModuleConfig): void {
   }
 }
 
+/** Options for a descriptor built outside TodosModule.forRoot. */
+export type TodosDescriptorOptions = {
+  /**
+   * The descriptor is another view of a label TodosModule.forRoot owns (an app's copy that only a
+   * tool such as generate-rbac-paths reads): it registers neither the label nor the type.
+   */
+  isProjection?: boolean;
+};
+
 /**
  * Builds the Task descriptor from the app's configuration: the fixed fields, the fixed
  * owner / assignee links and one relationship per configured entry. Called inside
@@ -47,6 +56,7 @@ function validateConfig(config: TodosModuleConfig): void {
  */
 export function buildTaskDescriptor(
   config: TodosModuleConfig,
+  options: TodosDescriptorOptions = {},
 ): EntityDescriptor<Task, Record<string, RelationshipDef>> {
   validateConfig(config);
 
@@ -116,5 +126,6 @@ export function buildTaskDescriptor(
       completed: { type: "boolean", default: false, description: "Whether the task is done." },
     },
     relationships,
+    ...(options.isProjection ? { isProjection: true } : {}),
   });
 }

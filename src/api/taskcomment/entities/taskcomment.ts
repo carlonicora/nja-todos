@@ -7,7 +7,7 @@ import {
   User,
 } from "@carlonicora/nestjs-neo4jsonapi";
 import type { TodosModuleConfig } from "../../config/todos.config";
-import type { Task } from "../../task/entities/task";
+import type { Task, TodosDescriptorOptions } from "../../task/entities/task";
 import { taskMeta } from "../../task/entities/task.meta";
 import { TASK_COMMENT_EDGE, taskCommentMeta } from "./taskcomment.meta";
 
@@ -16,6 +16,7 @@ export type TaskComment = Entity & { content: string; owner?: User; task?: Task 
 /** Builds the TaskComment descriptor. Called inside TodosModule.forRoot, never at import time. */
 export function buildTaskCommentDescriptor(
   config: TodosModuleConfig,
+  options: TodosDescriptorOptions = {},
 ): EntityDescriptor<TaskComment, Record<string, RelationshipDef>> {
   return defineEntity<TaskComment>()({
     ...taskCommentMeta,
@@ -50,5 +51,6 @@ export function buildTaskCommentDescriptor(
         description: "The task this comment belongs to.",
       },
     },
+    ...(options.isProjection ? { isProjection: true } : {}),
   });
 }

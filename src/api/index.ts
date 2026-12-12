@@ -11,7 +11,7 @@ export type {
 
 export { taskMeta } from "./task/entities/task.meta";
 export { taskCommentMeta } from "./taskcomment/entities/taskcomment.meta";
-export { buildTaskDescriptor } from "./task/entities/task";
+export { buildTaskDescriptor, type TodosDescriptorOptions } from "./task/entities/task";
 export type { Task } from "./task/entities/task";
 export { buildTaskCommentDescriptor } from "./taskcomment/entities/taskcomment";
 export type { TaskComment } from "./taskcomment/entities/taskcomment";
