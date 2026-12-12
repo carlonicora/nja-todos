@@ -1,3 +1,9 @@
+## [1.2.0](https://github.com/carlonicora/nja-todos/compare/v1.1.3...v1.2.0) (2026-12-12)
+
+### 🚀 Features
+
+* buildTaskDescriptor and buildTaskCommentDescriptor take an optional { isProjection: true }, so an app can build a copy for a tool such as generate-rbac-paths that registers neither the label nor the type and leaves TodosModule.forRoot the owner ([64b0290](https://github.com/carlonicora/nja-todos/commit/64b0290d1d42089c4f7a3d0381ca14be98b0eee6))
+
 ## [1.1.3](https://github.com/carlonicora/nja-todos/compare/v1.1.2...v1.1.3) (2026-12-03)
 
 ### 📚 Documentation
