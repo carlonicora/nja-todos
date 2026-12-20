@@ -1,3 +1,9 @@
+## [1.2.1](https://github.com/carlonicora/nja-todos/compare/v1.2.0...v1.2.1) (2026-12-20)
+
+### 🚨 Tests
+
+* the specs mock the SecurityService recordAccess and recordAccessApplies methods and the services' restrictWrites, which @carlonicora/nestjs-neo4jsonapi 8.56 calls, so the suite passes against it ([2cb2166](https://github.com/carlonicora/nja-todos/commit/2cb2166606ba374342e33ad40316841a361599fa))
+
 ## [1.2.0](https://github.com/carlonicora/nja-todos/compare/v1.1.3...v1.2.0) (2026-12-12)
 
 ### 🚀 Features
