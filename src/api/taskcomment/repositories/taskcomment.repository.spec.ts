@@ -17,7 +17,7 @@ describe("TaskCommentRepository", () => {
     bindsRequestContext: true;
   };
   let cls: Mocked<Pick<ClsService, "get">>;
-  let security: Mocked<Pick<SecurityService, "userHasAccess">>;
+  let security: Mocked<Pick<SecurityService, "userHasAccess" | "recordAccess" | "recordAccessApplies">>;
   let repo: TaskCommentRepository;
   let descriptor: ReturnType<typeof buildTaskCommentDescriptor>;
 
@@ -32,7 +32,11 @@ describe("TaskCommentRepository", () => {
     };
     const values: Record<string, unknown> = { companyId: "c1", userId: "u1" };
     cls = { get: vi.fn((key: string) => values[key]) as any };
-    security = { userHasAccess: vi.fn(({ validator }) => validator()) };
+    security = {
+      userHasAccess: vi.fn(({ validator }) => validator()),
+      recordAccess: vi.fn(({ label }) => `/*rbac:${label}*/ true`),
+      recordAccessApplies: vi.fn(() => false),
+    };
     const config: TodosModuleConfig = { relationships: [], taskPath: () => "/x" };
     descriptor = buildTaskCommentDescriptor(config);
     repo = new TaskCommentRepository(neo4j as any, security as any, cls as any, descriptor);

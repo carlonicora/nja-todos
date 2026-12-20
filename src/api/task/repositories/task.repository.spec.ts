@@ -51,7 +51,7 @@ describe("TaskRepository", () => {
   };
   let clsValues: Record<string, unknown>;
   let cls: Mocked<Pick<ClsService, "get">>;
-  let security: Mocked<Pick<SecurityService, "userHasAccess">>;
+  let security: Mocked<Pick<SecurityService, "userHasAccess" | "recordAccess" | "recordAccessApplies">>;
 
   const build = (relationships: TodosRelationshipConfig[]) => {
     const config: TodosModuleConfig = { relationships, taskPath: () => "/x" };
@@ -73,6 +73,8 @@ describe("TaskRepository", () => {
     cls = { get: vi.fn((key: string) => clsValues[key]) as any };
     security = {
       userHasAccess: vi.fn(({ validator }) => (cls.get("isAutomatedJob") ? "" : validator())),
+      recordAccess: vi.fn(({ label }) => `/*rbac:${label}*/ true`),
+      recordAccessApplies: vi.fn(() => false),
     };
   });
 

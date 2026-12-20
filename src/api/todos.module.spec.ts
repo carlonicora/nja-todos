@@ -223,6 +223,7 @@ describe("TodosModule", () => {
   const compile = async () => {
     const { dyn, TaskController } = build();
     const taskServiceMock = {
+      restrictWrites: vi.fn(async (data: any) => data),
       patchFromDTO: vi.fn(async () => ({ data: { id: "t1" } })),
       findLinkedElements: vi.fn(async () => [{ type: "projects", id: "p1" }]),
       delete: vi.fn(async () => undefined),
