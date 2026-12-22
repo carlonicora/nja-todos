@@ -73,6 +73,13 @@ vi.mock("@carlonicora/nextjs-jsonapi/components", async (importOriginal) => {
       mocks.pickerValue(props.value);
       return <>{props.children}</>;
     },
+    // Renders its trigger and one user to pick.
+    UserSearchPopover: (props: { onSelect: (userId: string) => void; children: React.ReactNode }) => (
+      <>
+        {props.children}
+        <button type="button" data-testid="pick-user" onClick={() => props.onSelect("u9")} />
+      </>
+    ),
   };
 });
 
@@ -209,6 +216,40 @@ describe("useTaskTableStructure", () => {
     expect(mocks.clearAssignee).toHaveBeenCalledWith({ taskId: "t1" });
   });
 
+  it("reloads the list when a row or card save returns undefined", async () => {
+    mocks.toggleComplete.mockResolvedValue(undefined);
+    mocks.changeAssignee.mockResolvedValue(undefined);
+
+    renderCell(TaskFields.assignee, makeTask());
+    fireEvent.click(screen.getByTestId("pick-user"));
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+    expect(mocks.changeAssignee).toHaveBeenCalledWith({ taskId: "t1", assigneeId: "u9" });
+    cleanup();
+
+    renderCell(TaskFields.name, makeTask());
+    fireEvent.click(screen.getByTestId("task-toggle-complete"));
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2));
+    expect(mocks.setRefreshed).not.toHaveBeenCalled();
+    expect(mocks.errorToast).not.toHaveBeenCalled();
+  });
+
+  it.each([404, 403])(
+    "clearing the assignee ends the user's access (%i): the list reloads, no toast",
+    async (status) => {
+      mocks.clearAssignee.mockResolvedValue(undefined);
+      mocks.findOne.mockRejectedValue({ status });
+
+      renderCell(TaskFields.assignee, makeTask({ assignee: { id: "u1", name: "Ada" } }));
+      fireEvent.click(screen.getByTestId("task-row-assignee-clear"));
+
+      await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+      expect(mocks.setRefreshed).not.toHaveBeenCalled();
+      expect(mocks.errorToast).not.toHaveBeenCalled();
+    },
+  );
+
   it("a failed row save shows the error toast and keeps the saved value", async () => {
     mocks.clearAssignee.mockRejectedValue({ status: 500 });
 
@@ -335,6 +376,21 @@ describe("useTaskTableStructure links", () => {
 
     expect(screen.getByText("Acme")).toBeInTheDocument();
     expect(screen.queryByText("Eclipse")).not.toBeInTheDocument();
+  });
+});
+
+describe("useTaskTableStructure link labels", () => {
+  it("shows a linked record by its configured label", () => {
+    configureTodos({
+      relationships: [{ ...accounts, label: (entity) => `Order ${(entity as unknown as { number: string }).number}` }],
+    });
+
+    renderCell(
+      TaskFields.relationships,
+      makeTask({ relatedMany: (key: string) => (key === "accounts" ? [{ id: "a1", number: "42" }] : []) }),
+    );
+
+    expect(screen.getByText("Order 42")).toBeInTheDocument();
   });
 });
 

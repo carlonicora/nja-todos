@@ -14,7 +14,14 @@ import {
 } from "@carlonicora/nestjs-neo4jsonapi";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { ClsService } from "nestjs-cls";
-import { TASK_DESCRIPTOR, TODOS_CONFIG, type TodosModuleConfig } from "../../config/todos.config";
+import { buildTaskAccessPredicate, relationshipHop } from "../../common/task-access";
+import {
+  linkRelationships,
+  TASK_DESCRIPTOR,
+  TODOS_CONFIG,
+  type TodosModuleConfig,
+  type TodosRelationshipConfig,
+} from "../../config/todos.config";
 import type { TaskCompletedFilter } from "../../../shared/task.completed.filter";
 import { TASK_COMMENT_EDGE, taskCommentMeta } from "../../taskcomment/entities/taskcomment.meta";
 import type { Task } from "../entities/task";
@@ -62,16 +69,6 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
     super(neo4j, securityService, clsService);
   }
 
-  /**
-   * The read rule: a user sees a task they created, a task assigned to them, or a task linked
-   * through a relationship whose `access` admits them. Automated jobs bypass it; with no bound
-   * `currentUser` it fails closed (an unbound alias inside EXISTS would match any user).
-   * Continuation-safe: the base contract splices this AFTER segments that may end in a WHERE
-   * clause, so it opens with WITH, never WHERE. Overrides the base no-op hook.
-   *
-   * The edge types, labels and the access function's text are code from the app's configuration,
-   * never request data; the linked alias is built from the entry's index, never from its key.
-   */
   /** The owner edge type, from the descriptor (both fixed user links point out of the task). */
   private get ownerEdge(): string {
     return this.descriptor.relationships.owner.relationship;
@@ -82,6 +79,13 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
     return this.descriptor.relationships.assignee.relationship;
   }
 
+  /**
+   * The read rule (`buildTaskAccessPredicate`): a user sees a task they created, a task assigned to
+   * them, or a task linked through a relationship whose `access` admits them. Automated jobs bypass
+   * it; with no bound `currentUser` it fails closed (an unbound alias inside EXISTS would match any user).
+   * Continuation-safe: the base contract splices this AFTER segments that may end in a WHERE
+   * clause, so it opens with WITH, never WHERE. Overrides the base no-op hook.
+   */
   protected buildUserHasAccess(): string {
     const isAutomatedJob = this.clsService.get("isAutomatedJob");
     if (isAutomatedJob) return ``;
@@ -96,27 +100,82 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
     // Closed with a WITH as well, so a caller's following WHERE stays valid Cypher.
     if (!userId) return `WITH ${carried} WHERE false WITH ${carried}`;
 
-    const linkAccess = this.config.relationships
-      .map((entry, index) => {
-        if (!entry.access) return ``;
-        const hop = entry.direction === "out" ? `-[:${entry.relationship}]->` : `<-[:${entry.relationship}]-`;
-        if (entry.access === "company") return `OR EXISTS { MATCH (${nodeName})${hop}(:${entry.model.labelName}) }`;
-        const linked = `${nodeName}_access_${index}`;
-        const condition = entry.access({ linked, currentUser: `currentUser` });
-        if (!/^\s*WHERE\s/i.test(condition))
-          throw new Error(`nja-todos: access of "${entry.key}" must return a WHERE clause`);
-        return `OR EXISTS { MATCH (${nodeName})${hop}(${linked}:${entry.model.labelName}) ${condition} }`;
-      })
-      .filter(Boolean)
-      .join("\n      ");
-
     return `
       WITH ${carried}
-      WHERE EXISTS { MATCH (${nodeName})-[:${this.ownerEdge}]->(currentUser) }
-      OR EXISTS { MATCH (${nodeName})-[:${this.assigneeEdge}]->(currentUser) }
-      ${linkAccess}
+      WHERE ${buildTaskAccessPredicate({
+        config: this.config,
+        taskAlias: nodeName,
+        userAlias: `currentUser`,
+        ownerEdge: this.ownerEdge,
+        assigneeEdge: this.assigneeEdge,
+        securityService: this.securityService,
+      })}
       WITH ${carried}
     `;
+  }
+
+  /** The links whose records are shown only to users who may read them (`access: "record"`). */
+  private get recordLinks(): TodosRelationshipConfig[] {
+    return linkRelationships(this.config).filter((entry) => entry.access === "record");
+  }
+
+  /** The library's read rule for a linked record. Its label is not the route's own, hence `related`. */
+  private linkedRecordAccess(entry: TodosRelationshipConfig, alias: string): string {
+    return this.securityService.recordAccess({
+      label: entry.model.labelName,
+      alias,
+      action: "read",
+      related: true,
+    });
+  }
+
+  /**
+   * A link with `access: "record"` returns only the records the reader may read: the rule goes
+   * between the pattern and the item of the list column.
+   */
+  protected buildListColumns(name: string, rel: RelationshipDef): string[] {
+    const columns = super.buildListColumns(name, rel);
+    const entry = this.recordLinks.find((candidate) => candidate.key === name);
+    if (!entry) return columns;
+    const rule = this.linkedRecordAccess(entry, `${this.descriptor.model.nodeName}_${name}`);
+    // A function replacer: the rule holds `$currentUserId`, and `$` is special in a replacement string.
+    return columns.map((column) => {
+      // Without the separator the rule would be left out and hidden records returned: refuse instead.
+      if (!column.includes(" | ")) throw new Error(`nja-todos: cannot apply the read rule to "${name}"`);
+      return column.replace(" | ", () => ` WHERE ${rule} | `);
+    });
+  }
+
+  /**
+   * Adds `task_hiddenLinks`: true when the task has a link to a record the reader may not read.
+   * The column says that some are hidden, never which. A `grantOnly` relationship is no link and
+   * does not count.
+   */
+  protected buildReturnStatement(): string {
+    const statement = super.buildReturnStatement();
+    const { nodeName } = this.descriptor.model;
+    const hidden = this.recordLinks.map((entry, index) => {
+      const alias = `hidden_${index}`;
+      return `EXISTS { MATCH (${nodeName})${relationshipHop(entry)}(${alias}:${entry.model.labelName}) WHERE NOT (${this.linkedRecordAccess(entry, alias)}) }`;
+    });
+    return hidden.length === 0 ? statement : `${statement}, (${hidden.join(" OR ")}) AS ${nodeName}_hiddenLinks`;
+  }
+
+  /**
+   * Leaves the `access: "record"` links out of the library's own link check on a full write: the
+   * service checks the ids that are new, and a stored link the saver may no longer see is kept,
+   * where the library would answer 403. The company check (`assertRelatedInCompany`) walks the
+   * relationships by itself and still runs on every id.
+   */
+  protected relatedIdsFor(
+    params: Record<string, any>,
+    mode: "create" | "put" | "patch" | "add",
+    relationship?: string,
+  ): { label: string; ids: string[] }[] {
+    if (mode === "add") return super.relatedIdsFor(params, mode, relationship);
+    const checked = { ...params };
+    for (const entry of this.recordLinks) checked[entry.key] = undefined;
+    return super.relatedIdsFor(checked, mode, relationship);
   }
 
   async onModuleInit() {
@@ -226,10 +285,14 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
     if (!rel) throw new BadRequestException("Unknown task relationship");
 
     // The edge type and label are code from the configuration; relatedId is a parameter.
-    const hop =
-      rel.direction === "out"
-        ? `WHERE (${taskMeta.nodeName})-[:${rel.relationship}]->(:${rel.model.labelName} {id: $relatedId})`
-        : `WHERE (${taskMeta.nodeName})<-[:${rel.relationship}]-(:${rel.model.labelName} {id: $relatedId})`;
+    const { labelName } = rel.model;
+    const edge = rel.direction === "out" ? `-[:${rel.relationship}]->` : `<-[:${rel.relationship}]-`;
+    // A record the user cannot read lists nothing, not even the tasks they see another way: a task
+    // in this list would tell them that it is linked to that record.
+    const recordLink = this.recordLinks.find((entry) => entry.key === params.key);
+    const hop = recordLink
+      ? `WHERE EXISTS { MATCH (${taskMeta.nodeName})${edge}(linked:${labelName} {id: $relatedId}) WHERE ${this.linkedRecordAccess(recordLink, "linked")} }`
+      : `WHERE (${taskMeta.nodeName})${edge}(:${labelName} {id: $relatedId})`;
 
     const query = this.neo4j.initQuery({
       cursor: params.cursor,
@@ -282,6 +345,65 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
     return this.neo4j.readOne(query);
   }
 
+  /**
+   * The task as stored, whoever asks: no read rule on the task and every link returned, so a save
+   * can keep the links its author may not see. Company scoped as every read. For the service's own
+   * use: never serialise what it returns.
+   */
+  async findStoredTask(params: { taskId: string }): Promise<Task | null> {
+    // The rule text is written while the query is built, so building belongs inside runAsSystem too.
+    return this.securityService.runAsSystem(async () => {
+      const query = this.neo4j.initQuery({ serialiser: this.descriptor.model });
+
+      query.queryParams = {
+        ...query.queryParams,
+        searchValue: params.taskId,
+      };
+
+      query.query += `
+        ${this.buildDefaultMatch({ searchField: "id" })}
+        ${this.buildReturnStatement()}
+      `;
+
+      return this.neo4j.readOne(query);
+    });
+  }
+
+  /**
+   * The ids, of those given, that the current user may link through `key`: for `access: "record"`,
+   * records of the company that the library's read rule lets them read; any other link has no
+   * reader rule and returns the ids unchanged.
+   */
+  async findReadableLinkedIds(params: { key: string; ids: string[] }): Promise<string[]> {
+    const entry = linkRelationships(this.config).find((candidate) => candidate.key === params.key);
+    if (!entry) throw new Error(`nja-todos: findReadableLinkedIds cannot read ${params.key} (unknown)`);
+    if (entry.access !== "record" || params.ids.length === 0) return params.ids;
+
+    return this.readableRelatedIds({ label: entry.model.labelName, ids: params.ids });
+  }
+
+  /**
+   * Whether the current user can open the task: the read rule, and Read on Tasks itself, which no
+   * request gate has checked when the question comes from another record's route or from a job.
+   */
+  async isVisible(params: { taskId: string }): Promise<boolean> {
+    const { nodeName, labelName } = this.descriptor.model;
+    const query = this.neo4j.initQuery({ serialiser: this.descriptor.model });
+    query.query += `
+      ${this.buildDefaultMatch({ searchField: "id" })}
+      ${this.securityService.userHasAccess({ validator: () => this.buildUserHasAccess() })}
+      WHERE ${this.securityService.recordAccess({ label: labelName, alias: nodeName, action: "read", related: true })}
+      RETURN ${nodeName}.id AS id
+    `;
+
+    const rows = await this.neo4j.readScalars({
+      query: query.query,
+      queryParams: { ...query.queryParams, searchValue: params.taskId },
+      map: (row) => String(row.id),
+    });
+    return rows.length > 0;
+  }
+
   /** Replaces the given links through the generic patch (company check, only the keys passed). */
   async replaceLinks(params: { taskId: string; links: Record<string, string[]> }): Promise<void> {
     for (const key of Object.keys(params.links)) {
@@ -289,6 +411,7 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
       if (!entry) throw new Error(`nja-todos: replaceLinks cannot write ${key} (unknown)`);
       if (entry.immutable) throw new Error(`nja-todos: replaceLinks cannot write ${key} (immutable)`);
       if (entry.readOnly) throw new Error(`nja-todos: replaceLinks cannot write ${key} (readOnly)`);
+      if (entry.grantOnly) throw new Error(`nja-todos: replaceLinks cannot write ${key} (grantOnly)`);
     }
     await this.patch({ id: params.taskId, ...params.links });
   }

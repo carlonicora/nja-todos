@@ -8,8 +8,8 @@ Tasks and Task Comments for apps built on `@carlonicora/nestjs-neo4jsonapi` and 
 
 | Requirement | Version or note |
 |---|---|
-| `@carlonicora/nestjs-neo4jsonapi` | 8.42.0 or later, the release that lets Task and TaskComment register with the graph registry together with their own services |
-| `@carlonicora/nextjs-jsonapi` | 6.45.1 or later |
+| `@carlonicora/nestjs-neo4jsonapi` | 8.61.0 or later |
+| `@carlonicora/nextjs-jsonapi` | 6.64.0 or later |
 | A worker process | the API started in worker mode. Notifications and emails are sent by a queue processor that runs only there |
 | Redis and Neo4j | Redis holds the queue. The libraries already need both |
 
@@ -21,8 +21,8 @@ The package has no `dependencies`. Every peer is optional: an app installs the p
 
 | Package | Range | Half |
 |---|---|---|
-| `@carlonicora/nestjs-neo4jsonapi` | `^8.42.0` | API |
-| `@carlonicora/nextjs-jsonapi` | `^6.45.1` | Web |
+| `@carlonicora/nestjs-neo4jsonapi` | `^8.61.0` | API |
+| `@carlonicora/nextjs-jsonapi` | `^6.64.0` | Web |
 | `@hookform/resolvers` | `^7.0.6` | Web |
 | `@nestjs/bullmq` | `^12.0.2` | API |
 | `@nestjs/common` | `^12.0.1` | API |
@@ -217,7 +217,8 @@ Each entry of `relationships`:
 | `required` | `boolean` | `false` | must be present on create and on `PATCH …/relationships`. When false, tasks without the link still show |
 | `immutable` | `boolean` | `false` | set on create, never changed by PUT. A different value on `PATCH …/relationships` is refused with 400 |
 | `readOnly` | `boolean` | `false` | never accepted from a request and never removed by PUT or `PATCH …/relationships`. App code sets it with `TaskService.setReadOnlyLink` |
-| `access` | `"company" \| ((aliases: { linked: string; currentUser: string }) => string)` | none | who sees a task through this link: `"company"` means every user of the company; a function means the users for whom its `WHERE …` condition holds; left out, the link grants no access (see Who sees a task) |
+| `access` | `"company" \| "record" \| ((aliases: { linked: string; currentUser: string }) => string)` | none | who sees a task through this link: `"company"` means every user of the company; `"record"` means the users who may read the linked record, only for `cardinality: "many"` and never with `immutable`; a function means the users for whom its `WHERE …` condition holds; left out, the link grants no access (see Who sees a task) |
+| `grantOnly` | `boolean` | `false` | the link is used by the read rule and nothing else: it is not returned with the task, cannot be written and has no list route. Needs `access`; cannot be combined with `required`, `immutable`, `readOnly` or `dtoKey` |
 | `dtoKey` | `string` | `key` | name of the relationship in request bodies, when it differs from `key` |
 | `description` | `string` | none | the link's description in the graph catalogue |
 | `reverse` | `{ name: string; description: string; cardinality?: "one" \| "many" }` | none | the same link seen from the linked entity, for the graph catalogue |
@@ -249,9 +250,10 @@ Each relationship says how access to the linked record is decided:
 
 - `access: "company"` makes every task linked through it visible to every user of the company.
 - An access function receives the Cypher aliases of the linked record (`linked`) and of the current user (`currentUser`) and returns one `WHERE …` clause, true when that user may access that record. The package places it inside `EXISTS { MATCH (task)-[:EDGE]->(linked:Label) <your clause> }`. The clause may hold nested `EXISTS { … }` subqueries and never `RETURN`; anything else is refused with an error when the query is built.
+- `access: "record"` admits the users who may read the linked record, by the library's own permission rule for that record (see Access by the linked record).
 - Left out, the link grants no access.
 
-A user who cannot see a task gets "not found" when reading it, changing it, and on its comments. Background jobs (the queue processor, `isAutomatedJob` in the request context) are not subject to the rule. With no user in the request context nothing is seen.
+A user who cannot see a task gets "not found" when reading it and when changing it. Background jobs (the queue processor, `isAutomatedJob` in the request context) are not subject to the rule. With no user in the request context nothing is seen.
 
 One example of each form:
 
@@ -278,6 +280,66 @@ export const projectSeenByMembers: TodosRelationshipConfig = {
 ```
 
 For a relationship declared with `direction: "in"` the package builds the same check with the arrow reversed: `(task)<-[:EDGE]-(linked:Label)`.
+
+### Access by the linked record
+
+One link with `access: "record"`, and one incoming edge that only grants access:
+
+<!-- example: examples/api/record-access.ts -->
+```ts
+import type { TodosRelationshipConfig } from "@carlonicora/nja-todos/api";
+import { documentMeta } from "src/features/document/entities/document.meta";
+import { personMeta } from "src/features/person/entities/person.meta";
+
+export const recordAccessRelationships: TodosRelationshipConfig[] = [
+  // Whoever may read one of the linked people sees the task. The others do not get that link.
+  {
+    key: "people",
+    model: personMeta,
+    relationship: "CONCERNS",
+    direction: "out",
+    cardinality: "many",
+    access: "record",
+  },
+  // Whoever may read a document that mentions the task sees the task. The task never lists the document.
+  {
+    key: "mentioningDocument",
+    model: documentMeta,
+    relationship: "MENTIONS",
+    direction: "in",
+    cardinality: "many",
+    access: "record",
+    grantOnly: true,
+  },
+];
+```
+
+`access: "record"` asks the library whether the user may read the linked record (`SecurityService.recordAccess`). This covers a role with no Read on that record type and a role limited to some of its records. The app refuses to start when the option is set on a `one` link or on an `immutable` one.
+
+A `grantOnly` link admits readers in the same way, but it is not a link of the task for anyone. Leave it out of `configureTodos` on the web.
+
+**What the app needs.** `access: "record"` needs the library's permission gate: start the app with `bootstrap({ permissions: { enforce: true } })` and pass the permission file and the module ids to `RbacModule.register({ rbac, moduleIds })`. A record type missing from either counts as readable by everyone. A role without Read on a linked type is only refused once the app's permission file holds at least one path rule (a read, update or delete limited to some records, on any module). Until then the library does not load the user's roles, and every linked record counts as readable.
+
+**Hidden links.** On a task they can see, the reader does not get the `access: "record"` links to records they cannot read.
+
+- The task's JSON:API `meta.hiddenLinks` is `true` when at least one link was left out. It never says which. On the web it is `task.hasHiddenLinks`, and the editor shows the text `task.fields.related.hidden`. `grantOnly` links do not count.
+- A save keeps the links the user cannot see, on `PUT` and on both `PATCH` routes that write links.
+- A link already stored is accepted when it is sent back, even if the user lost access to its record in the meantime.
+- A new link to a record the user cannot read is refused with 404, and nothing is written.
+
+**A save that ends the user's own access.** Removing a link or changing the assignee can leave the user without access to the task. The save succeeds, the events and notifications go out, and the answer is 200 with `{ "data": null }` on every route that returns the saved task. In web code the `TaskService` methods `update`, `patch`, `patchRelationships`, `toggleComplete` and `changeAssignee` then return `undefined`. The package's editor closes without a message.
+
+**Comments.** A comment follows its task on every read, the library's generic reads included: whoever cannot see the task cannot list, open or change its comments. The comment routes also need Read on the Task module and answer 403 without it.
+
+**Notes.** A task's notes (`content`) are sent only to users with Read on the Task module. Another record's response that includes a task gives everyone else the task without its notes. This has effects in every app that uses the package:
+
+- The notes are no longer in the full-text index, so `search` finds a task by its name only. The index is rebuilt once at start-up.
+- The assistant's description of the module no longer lists the notes field.
+- The app refuses to start when the library has no field access check registered. `bootstrap()` registers one.
+
+Writing the notes needs only the permission of the route, Create or Update on Task.
+
+**Checking a task from app code.** `TaskService.isTaskVisible({ taskId })` says whether the current user can see a task and holds Read on Tasks. Call it before app code links one of its own records to a task. `TaskService.isTaskVisibleTo({ taskId, userId })` answers for another user of the current company, with that user's roles. Both return a boolean and never throw "not found".
 
 ### Routes
 
@@ -418,6 +480,8 @@ Events go through `@nestjs/event-emitter`. An app whose root module is built wit
 | `task_completed` | a task is completed | assignee, creator and every comment author, minus the actor |
 | `task_commented_on` | a comment is added | the same set, minus the actor |
 
+Before anything is sent, each recipient is checked against the read rule as that user, with their own roles. Someone who can no longer see the task is not told. If one recipient's check fails, that person is skipped, a warning is logged, and the others are still told.
+
 Each recipient gets an in-app notification (its link is `taskPath`), a push if they have a subscription, a websocket message, and an email (`taskAssigned`, `taskCompleted`, `taskCommented`) in the recipient's saved language (a recipient with none gets the language of the request that caused it, then the email default locale), addressed by the recipient's name. The emails print no app name of their own: the app's `header` and `footer` partials carry the brand. The jobs run on the queue `nja-todos` (`TODOS_QUEUE`), processed only in the worker. A job delivered twice notifies nobody twice.
 
 **Overriding a template.** Put a file with the same name in the app's `templates/email/<locale>/`: the app folder is searched before the package's. Start from the package's copy in `node_modules/@carlonicora/nja-todos/templates/email/<locale>/` and keep the variables it uses.
@@ -530,6 +594,7 @@ Each entry of `relationships`:
 | `immutable` | `boolean` | `false` | its selector is disabled once the task is saved |
 | `readOnly` | `boolean` | `false` | shown, never sent |
 | `dtoKey` | `string` | `key` | relationship name in request bodies, as on the API |
+| `label` | `(entity: ApiDataInterface) => string` | the record's `name` | the text that names a linked record in the list, the matrix and the editor, for records that have no `name` |
 
 Selectors and editor options are client code, so they are set apart with `configureTodosUi`, from a client file the app's layout renders once (the selector itself is shown under "Deep links, read-only users and selectors"). Render `<TodosUiSetup />` once inside the app's client providers:
 
@@ -559,6 +624,7 @@ export function TodosUiSetup(): null {
 |---|---|---|---|
 | `selectors` | `Record<string, ComponentType<TaskRelationshipSelectorProps>>` | `{}` | by relationship key, the component the editor shows to pick that link. A link with no selector, or fixed by the page, shows none |
 | `useEditorProps` | `(context: { task?: TaskInterface; scope?: TaskScope }) => Record<string, unknown>` | none | a hook (it may call other hooks) that the notes and comment editors call. Its props, such as mention search, are spread after the package's own on `BlockNoteEditorContainer` |
+| `linkPicker` | `ComponentType<TaskLinkPickerProps>` | none | one component that picks every link. When set, the editor shows it instead of all the `selectors` (see One picker for every link) |
 
 ### Texts
 
@@ -620,6 +686,8 @@ export function ProjectTasksScreen({ projectId }: { projectId: string }) {
 }
 ```
 
+**Inside a record's page, such as a tab.** Render `RecordTasks` with the record as `scope`: `<RecordTasks scope={{ key: "project", id }} />`. It holds the list, the matrix, the editor and the `?task=<id>` link, with no page container of its own, and links a new task to the record. Its view is kept in the address as `?tasksView=list` or `?tasksView=matrix`, so the page's own `?tab=` is left alone. It renders nothing for a user without Read on Tasks.
+
 **A standalone page of the current user's tasks.** Render `UserTasksScreen` from the app's page (here `/tasks`). Its views are "Assigned", "Created" and "Matrix", and it opens `?task=<id>`. Set `pageUrl` in `configureTodos` and in `TaskModule`.
 
 <!-- example: examples/web/TasksPage.tsx -->
@@ -631,23 +699,24 @@ export default function TasksPage() {
 }
 ```
 
-The page has no scope, so a new task's links are picked in the editor with the selectors the app injects through `configureTodosUi({ selectors })`. Register a selector for every `required` `one` link: Create stays disabled until it is picked. When a required `one` link has no selector, Create is hidden on the page, because the editor could never create that task.
+The page has no scope, so a new task's links are picked in the editor with the selectors the app injects through `configureTodosUi({ selectors })`. Register a selector for every `required` `one` link, or set `linkPicker`: Create stays disabled until it is picked. When a required `one` link has no selector, Create is hidden on the page, because the editor could never create that task.
 
 `useTaskDeepLink` must run inside `TaskProvider`.
 
 | Component or hook | Props |
 |---|---|
 | `TaskProvider` | `{ children: ReactNode; scope?: TaskScope }`. `scope` prefills the link of a new task |
-| `TaskListContainer` | `{ scope?: TaskScope; user?: UserInterface; nameBadges?: TaskNameBadges }`. With `scope`, views "list" and "matrix"; with `user`, "assigned", "created" and "matrix". `nameBadges` (`(task: TaskInterface) => ReactNode`) renders extra badges after each task name in the list |
+| `TaskListContainer` | `{ scope?: TaskScope; user?: UserInterface; nameBadges?: TaskNameBadges; embedded?: boolean }`. With `scope`, views "list" and "matrix"; with `user`, "assigned", "created" and "matrix". `nameBadges` (`(task: TaskInterface) => ReactNode`) renders extra badges after each task name in the list. `embedded` drops the page container and keeps the view in `?tasksView=` instead of `?tab=` |
 | `TasksList` | `{ scope?: TaskScope; user?: UserInterface; type?: "assigned" \| "created"; headerControl?: ReactNode; limit?: number; fullWidth?: boolean; nameBadges?: TaskNameBadges }` |
 | `EisenhowerMatrixBoardTab` | `{ scope?: TaskScope; user?: UserInterface; headerControl?: ReactNode }` |
 | `TaskEditor` | `{ extraTabs?: Array<{ key: string; label: string; content: (task: TaskInterface) => ReactNode }> }`. `extraTabs` adds tabs after "Comments" |
+| `RecordTasks` | `{ scope: TaskScope; nameBadges?: TaskNameBadges }`. The tasks of one record, for use inside its page |
 | `UserTasksScreen` | none. The current user's tasks: `TaskProvider` with no scope, `useTaskDeepLink`, `TaskListContainer` with `user` and `TaskEditor`. Renders nothing without a current user |
 | `useTaskDeepLink` | `(params?: { scope?: TaskScope }) => void`. Reads `?task=<id>` |
 
 ### Deep links, read-only users and selectors
 
-**Deep links.** `?task=<id>` on the page opens that task's editor, and closing the editor removes the parameter. A task that is gone, or outside the page's scope, shows the standard "not found" toast and the parameter is removed. Opening a task from a row or a card does not change the URL.
+**Deep links.** `?task=<id>` on the page opens that task's editor, and closing the editor removes the parameter. On a page with a scope, the task opens when any of its links under that key is the page's record. A task that is gone, or outside the page's scope, shows the standard "not found" toast and the parameter is removed. Opening a task from a row or a card does not change the URL.
 
 **Read-only users.** A user without write permission on Tasks sees the list and the board without Create, without the complete ticks and without inline changes. Opening a task shows the editor with every field disabled and no complete or delete controls. Comments are readable; adding, editing and deleting them needs write permission on Task Comments.
 
@@ -683,11 +752,87 @@ export function ProjectTaskSelector({ form, id, disabled, onChange }: TaskRelati
 
 The editor passes `form`, `id` (the form field), `relationship`, `disabled` and `onChange`. The field (`related.<key>`) holds `{ id, name? }` for a `one` link and an array of those for a `many` link, which is what the library's `EntitySelector` and `EntityMultiSelector` store by default. Register the selector under its key in `configureTodosUi({ selectors })`.
 
+**One picker for every link.** An app with many linked types can replace the per-type selectors with one component:
+
+<!-- example: examples/web/link-picker.tsx -->
+```tsx
+"use client";
+
+import { configureTodosUi, type TaskLinkPickerProps } from "@carlonicora/nja-todos/web";
+import { Button, Input } from "@carlonicora/nextjs-jsonapi/components";
+import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import type { ProjectInterface } from "@/features/project/data/ProjectInterface";
+import { ProjectService } from "@/features/project/data/ProjectService";
+
+function LinkPicker({ value, relationships, disabled, onChange }: TaskLinkPickerProps) {
+  const t = useTranslations();
+  const [search, setSearch] = useState("");
+  const [projects, setProjects] = useState<ProjectInterface[]>([]);
+  const mayPickProject = !disabled && relationships.some((relationship) => relationship.key === "project");
+
+  useEffect(() => {
+    let current = true;
+    if (!search || !mayPickProject) setProjects([]);
+    else void ProjectService.findMany({ search }).then((found) => current && setProjects(found));
+    return () => {
+      current = false;
+    };
+  }, [search, mayPickProject]);
+
+  const pick = (project: ProjectInterface) => {
+    // The project link is a "one" link, so a new choice replaces the old one.
+    onChange({ ...value, project: [{ id: project.id, name: project.name }] });
+    setSearch("");
+  };
+
+  return (
+    <div className="flex flex-col gap-y-2">
+      {relationships.map(({ key }) =>
+        (value[key] ?? []).map((link) => (
+          <Button
+            key={`${key}-${link.id}`}
+            variant="outline"
+            disabled={disabled}
+            onClick={() => onChange({ ...value, [key]: value[key].filter(({ id }) => id !== link.id) })}
+          >
+            {link.name} ×
+          </Button>
+        )),
+      )}
+      {mayPickProject && (
+        <Input
+          value={search}
+          placeholder={t("entities.projects", { count: 1 })}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      )}
+      {projects.map((project) => (
+        <Button key={project.id} variant="ghost" onClick={() => pick(project)}>
+          {project.name}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+configureTodosUi({ linkPicker: LinkPicker });
+```
+
+| Prop | Meaning |
+|---|---|
+| `value` | the chosen records by relationship key, each `{ id, name }`, always as arrays. For a `one` link the last item of the array is the one saved. The page's own record is left out |
+| `relationships` | the links this user may change now. An `immutable` link of a saved task is not in it, and neither is a `one` link that the page's own record fills |
+| `disabled` | true when the editor is read-only |
+| `onChange` | takes the whole new `value`. The editor adds the page's own record back before saving |
+
+**Notes that are not clean JSON.** Notes and comments are stored as BlockNote JSON. A stored value that is not a list of blocks, such as plain text, is shown as one paragraph with that text, and JSON encoded twice is decoded. Neither breaks the task or its list. The next save of that text writes clean JSON.
+
 ### What the web entries export
 
 `@carlonicora/nja-todos/web/core`:
 
-- `configureTodos`, `getTodosConfig`, and the types `TaskScope`, `TodosWebConfig`, `TodosWebRelationshipConfig`
+- `configureTodos`, `getTodosConfig`, `getLinkedLabel` (the text of a linked record, by its `label` option), and the types `TaskScope`, `TodosWebConfig`, `TodosWebRelationshipConfig`
 - `Task`, `TaskInterface`, `TaskInput`, `TaskFields`, `TaskService`, `TaskListParams`
 - `TaskComment`, `TaskCommentInterface`, `TaskCommentInput`, `TaskCommentService`
 - `TaskModule`, `TaskCommentModule`
@@ -696,10 +841,10 @@ The editor passes `form`, `id` (the form field), `relationship`, `disabled` and 
 `@carlonicora/nja-todos/web`:
 
 - contexts and hooks: `TaskProvider`, `useTaskContext`, `useRefreshOnTaskEditorClose`, `useTaskDeepLink`, `TaskCommentProvider`, `useTaskCommentContext`, `useTaskTableStructure`, `useTaskOverdueParam`
-- components: `TaskEditor`, `TaskDeleter`, `TaskCommentList`, `TaskCommentEditor`, `TasksList`, `TaskListContainer`, `TaskViewSwitcher`, `TaskListFilters`, `TaskCreateButton`, `UserTasksScreen`, `EisenhowerMatrixBoard`, `EisenhowerMatrixBoardTab`, `EisenhowerIcon`, `TaskMatrixCard`
+- components: `TaskEditor`, `TaskDeleter`, `TaskCommentList`, `TaskCommentEditor`, `TasksList`, `TaskListContainer`, `TaskViewSwitcher`, `TaskListFilters`, `TaskCreateButton`, `RecordTasks`, `UserTasksScreen`, `EisenhowerMatrixBoard`, `EisenhowerMatrixBoardTab`, `EisenhowerIcon`, `TaskMatrixCard`
 - helpers: `getEisenhowerQuadrant`, `getTaskPrioritiesSelectOptions`
 - client configuration: `configureTodosUi`, `getTodosUiConfig`, `useTodosEditorProps`
-- types: `TaskViewMode`, `EisenhowerQuadrant`, `TodosUiConfig`, `TaskRelationshipSelectorProps`
+- types: `TaskViewMode`, `EisenhowerQuadrant`, `TodosUiConfig`, `TaskRelationshipSelectorProps`, `TaskLinkPickerProps`, `TaskLinkValue`
 
 ## 5. Worked example: tasks of a project
 

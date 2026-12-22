@@ -15,7 +15,21 @@ export interface TaskRelationshipSelectorProps {
   onChange?: (value: unknown) => void;
 }
 
+/** A linked record as the editor's form holds it. */
+export type TaskLinkValue = { id: string; name: string };
+
+export type TaskLinkPickerProps = {
+  /** The chosen records, by relationship key, without the page's own record. */
+  value: Record<string, TaskLinkValue[]>;
+  /** The links this user may change now. */
+  relationships: TodosWebRelationshipConfig[];
+  disabled?: boolean;
+  onChange: (value: Record<string, TaskLinkValue[]>) => void;
+};
+
 export interface TodosUiConfig {
+  /** One picker for every link: it replaces all the per-type `selectors`. */
+  linkPicker?: ComponentType<TaskLinkPickerProps>;
   selectors?: Record<string, ComponentType<TaskRelationshipSelectorProps>>;
   /** A hook: called unconditionally at the top of the notes editor, the comment editor and the comment list. */
   useEditorProps?: (context: { task?: TaskInterface; scope?: TaskScope }) => Record<string, unknown>;

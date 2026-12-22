@@ -9,6 +9,7 @@ import {
 import type { TaskPriority } from "../../../shared/task.priority";
 import { getTodosConfig } from "../../config/todos.config";
 import { TodosModules } from "../../todos.modules";
+import { parseRichText } from "../../utils/parseRichText";
 import type { TaskInput, TaskInterface } from "./TaskInterface";
 
 export class Task extends AbstractApiData implements TaskInterface {
@@ -19,6 +20,7 @@ export class Task extends AbstractApiData implements TaskInterface {
   private _completed?: boolean;
   private _creator?: UserInterface;
   private _assignee?: UserInterface;
+  private _hasHiddenLinks: boolean = false;
   private _related: Record<string, ApiDataInterface | ApiDataInterface[] | undefined> = {};
 
   get name(): string {
@@ -49,6 +51,10 @@ export class Task extends AbstractApiData implements TaskInterface {
     return this._assignee;
   }
 
+  get hasHiddenLinks(): boolean {
+    return this._hasHiddenLinks;
+  }
+
   related<T extends ApiDataInterface = ApiDataInterface>(key: string): T | undefined {
     const value = this._related[key];
     return (Array.isArray(value) ? value[0] : value) as T | undefined;
@@ -65,10 +71,12 @@ export class Task extends AbstractApiData implements TaskInterface {
 
     const attributes = data.jsonApi.attributes ?? {};
     this._name = attributes.name;
-    this._content = attributes.content ? JSON.parse(attributes.content) : undefined;
+    this._content = parseRichText(attributes.content);
     this._priority = attributes.priority ?? undefined;
     this._dueDate = attributes.dueDate ? new Date(attributes.dueDate) : undefined;
     this._completed = attributes.completed ?? false;
+
+    this._hasHiddenLinks = data.jsonApi.meta?.hiddenLinks === true;
 
     this._creator = this._readIncluded(data, "owner", Modules.User) as UserInterface | undefined;
     this._assignee = this._readIncluded(data, "assignee", Modules.User) as UserInterface | undefined;

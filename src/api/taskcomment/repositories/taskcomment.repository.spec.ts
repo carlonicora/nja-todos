@@ -20,6 +20,11 @@ describe("TaskCommentRepository", () => {
   let security: Mocked<Pick<SecurityService, "userHasAccess" | "recordAccess" | "recordAccessApplies">>;
   let repo: TaskCommentRepository;
   let descriptor: ReturnType<typeof buildTaskCommentDescriptor>;
+  let values: Record<string, unknown>;
+
+  const TASK_RULE = "EXISTS { MATCH (taskcomment_task:Task)-[:HAS_COMMENT]->(taskcomment) WHERE";
+  /** The protected hook, as the inherited reads call it. */
+  const accessClause = () => (repo as unknown as { buildUserHasAccess(): string }).buildUserHasAccess();
 
   beforeEach(() => {
     neo4j = {
@@ -30,7 +35,7 @@ describe("TaskCommentRepository", () => {
       writeOne: vi.fn() as any,
       validateRelatedNodes: vi.fn().mockResolvedValue(undefined),
     };
-    const values: Record<string, unknown> = { companyId: "c1", userId: "u1" };
+    values = { companyId: "c1", userId: "u1" };
     cls = { get: vi.fn((key: string) => values[key]) as any };
     security = {
       userHasAccess: vi.fn(({ validator }) => validator()),
@@ -39,7 +44,17 @@ describe("TaskCommentRepository", () => {
     };
     const config: TodosModuleConfig = { relationships: [], taskPath: () => "/x" };
     descriptor = buildTaskCommentDescriptor(config);
-    repo = new TaskCommentRepository(neo4j as any, security as any, cls as any, descriptor);
+    const taskDescriptor = {
+      relationships: { owner: { relationship: "MADE_BY" }, assignee: { relationship: "GIVEN_TO" } },
+    };
+    repo = new TaskCommentRepository(
+      neo4j as any,
+      security as any,
+      cls as any,
+      descriptor,
+      config,
+      taskDescriptor as any,
+    );
   });
 
   afterEach(() => {
@@ -71,6 +86,45 @@ describe("TaskCommentRepository", () => {
     await expect(repo.findAuthorId({ id: "c1" })).resolves.toBeUndefined();
     neo4j.readOne.mockResolvedValueOnce({ id: "c1" } as any);
     await expect(repo.findAuthorId({ id: "c1" })).resolves.toBeUndefined();
+  });
+
+  it("admits a comment only through its task's rule", () => {
+    const clause = accessClause();
+    expect(clause).toContain(TASK_RULE);
+    expect(clause).toContain("(taskcomment_task)-[:MADE_BY]->(currentUser)");
+    expect(clause).toContain("(taskcomment_task)-[:GIVEN_TO]->(currentUser)");
+    // Spliced after a segment that may end in a WHERE, and followed by a MATCH or another WHERE.
+    expect(clause.trim()).toMatch(/^WITH taskcomment, company, currentUser\s+WHERE /);
+    expect(clause.trim()).toMatch(/WITH taskcomment, company, currentUser$/);
+  });
+
+  it("applies the rule to findByTask and findComment", async () => {
+    await repo.findByTask({ taskId: "t1" });
+    const list = (neo4j.readMany.mock.calls[0][0] as any).query as string;
+    expect(list).toContain(TASK_RULE);
+    expect(list.indexOf(TASK_RULE)).toBeLessThan(list.indexOf("MATCH (:Task {id: $taskId})"));
+    await repo.findComment({ id: "k1" });
+    expect((neo4j.readOne.mock.calls[0][0] as any).query).toContain(TASK_RULE);
+    expect(security.userHasAccess).toHaveBeenCalledTimes(2);
+  });
+
+  it("also asks for Read on Task itself", () => {
+    security.recordAccess.mockReturnValue("TASK_READ");
+    expect(accessClause()).toContain("AND TASK_READ");
+    expect(security.recordAccess).toHaveBeenCalledWith({
+      label: "Task",
+      alias: "taskcomment_task",
+      action: "read",
+      related: true,
+    });
+  });
+
+  it("applies nothing for an automated job, and refuses without a user", () => {
+    values.isAutomatedJob = true;
+    expect(accessClause()).toBe("");
+    values.isAutomatedJob = undefined;
+    values.userId = undefined;
+    expect(accessClause()).toBe("WITH taskcomment, company WHERE false WITH taskcomment, company");
   });
 
   it("adding a comment to a task of another company is refused with 400 and writes nothing", async () => {

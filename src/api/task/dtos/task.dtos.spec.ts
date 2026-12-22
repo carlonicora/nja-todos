@@ -226,6 +226,31 @@ describe("buildTaskDtos", () => {
     });
   });
 
+  it("has no property for a grantOnly link", () => {
+    const logMeta = { type: "logs", endpoint: "logs", nodeName: "log", labelName: "Log" };
+    const dtos = buildTaskDtos({
+      ...config,
+      relationships: [
+        ...config.relationships,
+        {
+          key: "logs",
+          model: logMeta,
+          relationship: "FOR_TASK",
+          direction: "in",
+          cardinality: "many",
+          access: "record",
+          grantOnly: true,
+        },
+      ],
+    });
+    const logs = { data: [{ type: "logs", id: P }] };
+    for (const Cls of [dtos.TaskPostDTO, dtos.TaskPutDTO, dtos.TaskRelationshipsPatchDTO]) {
+      const instance = strip(Cls, withRel({ logs }));
+      expect(instance.data.relationships.logs).toBeUndefined();
+      expect(instance.data.relationships.project).toBeDefined();
+    }
+  });
+
   it("with no configured relationships, a POST needs no relationships", async () => {
     const { TaskPostDTO: Post } = buildTaskDtos({ relationships: [], taskPath: () => "/x" });
     expect(await check(Post, { data: { type: "tasks", id: P, attributes: { name: "A" } } })).toHaveLength(0);

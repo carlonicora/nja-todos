@@ -67,6 +67,33 @@ describe("GET users/:userId/tasks", () => {
   });
 });
 
+describe("GET <linked endpoint>/:id/tasks", () => {
+  it("mounts no list route for a grantOnly link", () => {
+    const logMeta = { type: "logs", endpoint: "logs", nodeName: "log", labelName: "Log" };
+    const withGrant: TodosModuleConfig = {
+      ...config,
+      relationships: [
+        ...config.relationships,
+        {
+          key: "logs",
+          model: logMeta,
+          relationship: "FOR_TASK",
+          direction: "in",
+          cardinality: "many",
+          access: "record",
+          grantOnly: true,
+        },
+      ],
+    };
+    const TaskController = buildTaskController(withGrant, buildTaskDtos(withGrant)) as any;
+    const paths = Object.getOwnPropertyNames(TaskController.prototype)
+      .map((name) => Reflect.getMetadata("path", TaskController.prototype[name]))
+      .filter(Boolean);
+    expect(paths).toContain("projects/:projectId/tasks");
+    expect(paths.filter((path: string) => path.startsWith("logs/"))).toEqual([]);
+  });
+});
+
 describe("GET tasks/:taskId", () => {
   it("logs a read audit entry for the route's task", async () => {
     const TaskController = buildTaskController(config, buildTaskDtos(config)) as any;

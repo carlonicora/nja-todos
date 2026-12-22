@@ -8,8 +8,9 @@ import {
   User,
   userMeta,
 } from "@carlonicora/nestjs-neo4jsonapi";
-import type { TodosModuleConfig } from "../../config/todos.config";
+import { linkRelationships, type TodosModuleConfig } from "../../config/todos.config";
 import { TaskPriority } from "../../../shared/task.priority";
+import { TODOS_MODULE_IDS } from "../../../shared/todos.module.ids";
 import { taskMeta } from "./task.meta";
 
 export type Task = Entity & {
@@ -20,11 +21,16 @@ export type Task = Entity & {
   completed: boolean;
   owner?: User;
   assignee?: User;
+  /** Computed: the task also has links the reader may not see. */
+  hiddenLinks?: boolean;
   /** Configured relationships, by key. */
   [relationshipKey: string]: unknown;
 };
 
 const RESERVED_KEYS = ["owner", "assignee", "company"];
+
+/** What a relationship that only grants access can never carry: none of it applies to a link nobody reads or writes. */
+const GRANT_ONLY_EXCLUDES = ["required", "immutable", "readOnly", "dtoKey"] as const;
 
 function validateConfig(config: TodosModuleConfig): void {
   const seen = new Set<string>();
@@ -37,6 +43,20 @@ function validateConfig(config: TodosModuleConfig): void {
       throw new Error(`nja-todos: relationship "${entry.key}" cannot link the users endpoint`);
     if (entry.readOnly && entry.immutable)
       throw new Error(`nja-todos: relationship "${entry.key}" cannot be both readOnly and immutable`);
+    if (entry.access === "record") {
+      // The library filters a link per reader only when it is read as a list.
+      if (entry.cardinality !== "many")
+        throw new Error(`nja-todos: relationship "${entry.key}": access "record" needs cardinality "many"`);
+      // A record hidden from the saver would make every links save look like a change of the link.
+      if (entry.immutable)
+        throw new Error(`nja-todos: relationship "${entry.key}": access "record" cannot be immutable`);
+    }
+    if (entry.grantOnly) {
+      if (!entry.access) throw new Error(`nja-todos: relationship "${entry.key}": grantOnly needs access`);
+      const excluded = GRANT_ONLY_EXCLUDES.find((option) => entry[option]);
+      if (excluded)
+        throw new Error(`nja-todos: relationship "${entry.key}": grantOnly cannot be combined with ${excluded}`);
+    }
   }
 }
 
@@ -51,8 +71,8 @@ export type TodosDescriptorOptions = {
 
 /**
  * Builds the Task descriptor from the app's configuration: the fixed fields, the fixed
- * owner / assignee links and one relationship per configured entry. Called inside
- * TodosModule.forRoot, never at import time.
+ * owner / assignee links and one relationship per configured entry, those that only grant access
+ * left out. Called inside TodosModule.forRoot, never at import time.
  */
 export function buildTaskDescriptor(
   config: TodosModuleConfig,
@@ -96,13 +116,15 @@ export function buildTaskDescriptor(
     },
   };
 
-  for (const entry of config.relationships) {
+  for (const entry of linkRelationships(config)) {
     relationships[entry.key] = {
       model: entry.model,
       direction: entry.direction,
       relationship: entry.relationship,
       cardinality: entry.cardinality,
       required: entry.required ?? false,
+      // One list column per link: many links read as rows would multiply every task read.
+      ...(entry.cardinality === "many" ? { readAs: "list" as const } : {}),
       ...(entry.immutable ? { immutable: true } : {}),
       ...(entry.readOnly ? { readOnly: true } : {}),
       ...(entry.dtoKey ? { dtoKey: entry.dtoKey } : {}),
@@ -113,10 +135,21 @@ export function buildTaskDescriptor(
 
   return defineEntity<Task>()({
     ...taskMeta,
-    ...(config.catalogue ? { description: config.catalogue.task } : {}),
+    ...(config.catalogue
+      ? {
+          description: config.catalogue.task,
+          chat: { summary: (data: Task) => data.name ?? data.id, textSearchFields: ["name"] },
+        }
+      : {}),
     fields: {
       name: { type: "string", required: true, sortable: true, description: "The task's short title." },
-      content: { type: "string", kind: { type: "richtext" }, description: "Rich-text notes (BlockNote JSON)." },
+      content: {
+        type: "string",
+        kind: { type: "richtext" },
+        // Another record's response may include its task: a reader without Read on Tasks gets the name, never the notes.
+        restrictedTo: TODOS_MODULE_IDS.Task,
+        description: "Rich-text notes (BlockNote JSON).",
+      },
       priority: {
         type: "string",
         excludeFromSearch: true,
@@ -124,6 +157,14 @@ export function buildTaskDescriptor(
       },
       dueDate: { type: "date", sortable: true, description: "Calendar date the task is due." },
       completed: { type: "boolean", default: false, description: "Whether the task is done." },
+    },
+    computed: {
+      // The column exists only when a relationship has access "record" (TaskRepository.buildReturnStatement).
+      hiddenLinks: {
+        compute: ({ record, name }) =>
+          record.has(`${name}_hiddenLinks`) ? record.get(`${name}_hiddenLinks`) === true : false,
+        meta: true,
+      },
     },
     relationships,
     ...(options.isProjection ? { isProjection: true } : {}),

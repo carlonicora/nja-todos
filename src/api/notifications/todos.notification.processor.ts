@@ -35,7 +35,8 @@ const EMAIL_TEMPLATES: Record<TodosJobNameValue, string> = {
  * The guard against a job delivered twice is the notification's idempotency key
  * `todos-<job.id>-<recipientId>` (job ids are `<name>-<uuid>`, made by the service): a second
  * delivery finds the notification and sends nothing on any channel. Every failure is caught
- * per recipient and per channel and logged; process() never rethrows.
+ * per recipient and per channel and logged; process() never rethrows. A recipient who can no longer
+ * see the task, or whose check fails, is told nothing.
  *
  * Calls services only (tasks, users, notifications, push, comments), never a repository. Each recipient is written to in their
  * saved language; without one, the request language the job carries, then the email default.
@@ -108,6 +109,7 @@ export class TodosNotificationProcessor extends WorkerHost {
         const link = appUrl.replace(/\/$/, "") + path;
 
         for (const userId of recipients) {
+          if (!(await this.canSeeTask({ job, taskId: task.id, userId }))) continue;
           await this.notifyRecipient({ job, name, task, userId, actorName, path, link });
         }
       } catch (error) {
@@ -134,6 +136,21 @@ export class TodosNotificationProcessor extends WorkerHost {
       out.push(id);
     }
     return out;
+  }
+
+  /** The task read rule as this recipient, with their roles. A failed check counts as "cannot see". */
+  private async canSeeTask(params: {
+    job: Job<TodosNotificationJobData>;
+    taskId: string;
+    userId: string;
+  }): Promise<boolean> {
+    const { job, taskId, userId } = params;
+    try {
+      return await this.taskService.isTaskVisibleTo({ taskId, userId });
+    } catch (error) {
+      this.logger.warn(`[${job.name} ${job.id} → ${userId}] task access not checked: ${this.message(error)}`);
+      return false;
+    }
   }
 
   private async notifyRecipient(params: {

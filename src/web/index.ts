@@ -12,6 +12,7 @@ export { TaskListContainer } from "./task/components/containers/TaskListContaine
 export { TaskViewSwitcher, type TaskViewMode } from "./task/components/filters/TaskViewSwitcher";
 export { TaskListFilters } from "./task/components/filters/TaskListFilters";
 export { TaskCreateButton } from "./task/components/forms/TaskCreateButton";
+export { RecordTasks } from "./task/components/screens/RecordTasks";
 export { UserTasksScreen } from "./task/components/screens/UserTasksScreen";
 export { EisenhowerMatrixBoard, EisenhowerMatrixBoardTab } from "./task/components/EisenhowerMatrixBoard";
 export { EisenhowerIcon } from "./task/components/EisenhowerIcon";
@@ -26,4 +27,6 @@ export {
   useTodosEditorProps,
   type TodosUiConfig,
   type TaskRelationshipSelectorProps,
+  type TaskLinkPickerProps,
+  type TaskLinkValue,
 } from "./config/todos.ui.config";

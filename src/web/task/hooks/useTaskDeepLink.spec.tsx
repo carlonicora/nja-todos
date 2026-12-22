@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { configureTodos } from "../../config/todos.config";
+import { configureTodos, type TaskScope } from "../../config/todos.config";
 import { TaskProvider, useTaskContext } from "../contexts/TaskContext";
 import { useTaskDeepLink } from "./useTaskDeepLink";
 
@@ -28,8 +28,8 @@ vi.mock(
 
 const SCOPE = { key: "campaign", id: "c1" };
 
-function Probe() {
-  useTaskDeepLink({ scope: SCOPE });
+function Probe({ scope }: { scope: TaskScope }) {
+  useTaskDeepLink({ scope });
   const { task, taskEditorShown, setTaskEditorShown } = useTaskContext();
   return (
     <>
@@ -39,17 +39,17 @@ function Probe() {
   );
 }
 
-function renderProbe() {
+function renderProbe(scope: TaskScope = SCOPE) {
   return render(
-    <TaskProvider scope={SCOPE}>
-      <Probe />
+    <TaskProvider scope={scope}>
+      <Probe scope={scope} />
     </TaskProvider>,
   );
 }
 
 const taskOf = (campaignId: string) => ({
   id: "t1",
-  related: (key: string) => (key === "campaign" ? { id: campaignId } : undefined),
+  relatedMany: (key: string) => (key === "campaign" ? [{ id: campaignId }] : []),
 });
 
 describe("useTaskDeepLink", () => {
@@ -90,6 +90,21 @@ describe("useTaskDeepLink", () => {
     expect(mocks.findOne).toHaveBeenCalledWith({ id: "t1" });
     expect(screen.getByTestId("probe")).toHaveAttribute("data-task", "t1");
     expect(window.location.search).toContain("task=t1");
+  });
+
+  it("opens a task whose second linked order is the page's order", async () => {
+    window.history.replaceState(null, "", "/orders/o1?task=t1");
+    mocks.findOne.mockResolvedValue({
+      id: "t1",
+      related: (key: string) => (key === "order" ? { id: "o9" } : undefined),
+      relatedMany: (key: string) => (key === "order" ? [{ id: "o9" }, { id: "o1" }] : []),
+    });
+
+    renderProbe({ key: "order", id: "o1" });
+
+    await waitFor(() => expect(screen.getByTestId("probe")).toHaveAttribute("data-shown", "true"));
+    expect(screen.getByTestId("probe")).toHaveAttribute("data-task", "t1");
+    expect(mocks.showError).not.toHaveBeenCalled();
   });
 
   it("a task of another scope shows not found and removes the parameter", async () => {

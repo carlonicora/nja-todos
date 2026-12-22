@@ -1,5 +1,5 @@
-import type { ModuleWithPermissions } from "@carlonicora/nextjs-jsonapi/core";
-import type { TaskInterface } from "../task/data/TaskInterface";
+import type { ApiDataInterface, ModuleWithPermissions } from "@carlonicora/nextjs-jsonapi/core";
+import type { TaskInterface, TaskLinkedEntity } from "../task/data/TaskInterface";
 
 /** The linked record a task list or a new task is scoped to: a relationship key and the record id. */
 export type TaskScope = { key: string; id: string };
@@ -12,6 +12,13 @@ export interface TodosWebRelationshipConfig {
   immutable?: boolean;
   readOnly?: boolean;
   dtoKey?: string;
+  /** The text that names a linked record of this type. Default: its `name`. */
+  label?: (entity: ApiDataInterface) => string;
+}
+
+export function getLinkedLabel(relationship: TodosWebRelationshipConfig, entity: ApiDataInterface): string {
+  if (relationship.label) return relationship.label(entity);
+  return (entity as TaskLinkedEntity).name ?? "";
 }
 
 export interface TodosWebConfig {

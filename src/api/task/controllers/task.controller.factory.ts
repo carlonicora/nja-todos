@@ -34,7 +34,7 @@ import {
   TASK_TOGGLE_COMPLETE_PATH,
 } from "../../../shared/todos.endpoints";
 import { decorateClass, decorateMethod, setParamType } from "../../common/decorate";
-import { TodosModuleConfig, TodosRouteKind } from "../../config/todos.config";
+import { linkRelationships, TodosModuleConfig, TodosRouteKind } from "../../config/todos.config";
 import { TaskDtoClasses } from "../dtos/task.dtos";
 import { taskMeta } from "../entities/task.meta";
 import { TaskService } from "../services/task.service";
@@ -84,7 +84,8 @@ export function parseQueryFlag(value: unknown): boolean {
 
 /**
  * Builds the task controller for one configuration: the fixed routes, one
- * `GET <linked endpoint>/:<key>Id/tasks` list per configured relationship, and the app's
+ * `GET <linked endpoint>/:<key>Id/tasks` list per configured relationship (not the ones that only
+ * grant access), and the app's
  * decorators. Built inside `TodosModule.forRoot`, never at import time.
  */
 export function buildTaskController(config: TodosModuleConfig, dtos: TaskDtoClasses): Type<unknown> {
@@ -222,7 +223,7 @@ export function buildTaskController(config: TodosModuleConfig, dtos: TaskDtoClas
 
   // One list route per configured relationship: GET <linked endpoint>/:<key>Id/tasks
   const relatedNames: Array<{ name: string; key: string }> = [];
-  for (const entry of config.relationships) {
+  for (const entry of linkRelationships(config)) {
     const name = `findBy_${entry.key}`;
     Object.defineProperty(proto, name, {
       value: async function (

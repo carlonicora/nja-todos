@@ -45,8 +45,8 @@
     "prepublishOnly": "pnpm build"
   },
   "peerDependencies": {
-    "@carlonicora/nestjs-neo4jsonapi": "^8.42.0",
-    "@carlonicora/nextjs-jsonapi": "^6.45.1",
+    "@carlonicora/nestjs-neo4jsonapi": "^8.61.0",
+    "@carlonicora/nextjs-jsonapi": "^6.64.0",
     "@hookform/resolvers": "^7.0.6",
     "@nestjs/bullmq": "^12.0.2",
     "@nestjs/common": "^12.0.1",
@@ -153,8 +153,8 @@
     }
   },
   "devDependencies": {
-    "@carlonicora/nestjs-neo4jsonapi": "^8.42.0",
-    "@carlonicora/nextjs-jsonapi": "^6.45.1",
+    "@carlonicora/nestjs-neo4jsonapi": "^8.59.0",
+    "@carlonicora/nextjs-jsonapi": "^6.55.0",
     "@eslint/eslintrc": "^3.3.7",
     "@eslint/js": "^9.39.5",
     "@hookform/resolvers": "^7.0.6",

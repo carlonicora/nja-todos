@@ -1,10 +1,17 @@
 import "reflect-metadata";
-import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
-import { entityDescriptorRegistry, entityTenancyRegistry, type JsonApiService } from "@carlonicora/nestjs-neo4jsonapi";
+import { BadRequestException, ConflictException, NotFoundException, ForbiddenException } from "@nestjs/common";
+import {
+  entityDescriptorRegistry,
+  entityTenancyRegistry,
+  type JsonApiService,
+  type SecurityService,
+} from "@carlonicora/nestjs-neo4jsonapi";
 import type { EventEmitter2 } from "@nestjs/event-emitter";
 import type { Queue } from "bullmq";
-import type { ClsService } from "nestjs-cls";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { ClsService } from "nestjs-cls";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
+import { TODOS_MODULE_IDS } from "../../../shared/todos.module.ids";
 import { TodosEvent } from "../../../shared/todos.events";
 import type { TodosModuleConfig } from "../../config/todos.config";
 import { buildTaskDescriptor } from "../entities/task";
@@ -43,6 +50,11 @@ type RepoMock = Mocked<
   Pick<
     TaskRepository,
     | "findTask"
+    | "findStoredTask"
+    | "findReadableLinkedIds"
+    | "isVisible"
+    | "removeFromRelationship"
+    | "addToRelationship"
     | "findFiltered"
     | "findByLinked"
     | "findByUser"
@@ -63,10 +75,11 @@ const jobId = (name: string) => ({ jobId: expect.stringMatching(new RegExp(`^${n
 describe("TaskService", () => {
   let descriptor: ReturnType<typeof buildTaskDescriptor>;
   let repo: RepoMock;
-  let jsonApi: Mocked<Pick<JsonApiService, "buildSingle" | "buildList">>;
+  let jsonApi: Mocked<Pick<JsonApiService, "buildSingle" | "buildList" | "buildEmpty">>;
   let queue: Mocked<Pick<Queue, "add">>;
   let emitter: Mocked<Pick<EventEmitter2, "emit">>;
   let cls: Mocked<Pick<ClsService, "get">>;
+  let rbac: { can: ReturnType<typeof vi.fn> };
   let service: TaskService;
   let before: any;
 
@@ -93,6 +106,12 @@ describe("TaskService", () => {
     };
     repo = {
       findTask: vi.fn().mockResolvedValue(before),
+      // No record link in this configuration: the stored task and the visible one are the same.
+      findStoredTask: vi.fn((params: { taskId: string }) => repo.findTask(params)) as any,
+      findReadableLinkedIds: vi.fn(async (params: { ids: string[] }) => params.ids) as any,
+      isVisible: vi.fn().mockResolvedValue(true),
+      removeFromRelationship: vi.fn().mockResolvedValue(undefined),
+      addToRelationship: vi.fn().mockResolvedValue(undefined),
       findFiltered: vi.fn().mockResolvedValue([]),
       findByLinked: vi.fn().mockResolvedValue([]),
       findByUser: vi.fn().mockResolvedValue([]),
@@ -109,9 +128,11 @@ describe("TaskService", () => {
     jsonApi = {
       buildSingle: vi.fn().mockReturnValue({ doc: true }),
       buildList: vi.fn().mockReturnValue({ doc: true }),
+      buildEmpty: vi.fn().mockResolvedValue({ data: null }),
     };
     queue = { add: vi.fn().mockResolvedValue(undefined) as any };
     emitter = { emit: vi.fn() };
+    rbac = { can: vi.fn().mockResolvedValue(true) };
     const values: Record<string, unknown> = { userId: "actor", companyId: "c1" };
     cls = { get: vi.fn((key: string) => values[key]) as any };
     service = new TaskService(
@@ -122,12 +143,46 @@ describe("TaskService", () => {
       emitter as any,
       descriptor,
       config,
+      { loadRoles: vi.fn() } as any,
+      rbac as any,
     );
   });
 
   afterEach(() => {
     for (const label of ["Task", "Project", "Tag", "Source"]) entityTenancyRegistry.unregister(label);
     entityDescriptorRegistry.unregister("tasks");
+  });
+
+  describe("without Read on Tasks", () => {
+    const data = { type: "tasks", id: "t1", attributes: { name: "N" }, relationships: {} } as any;
+    const writes: Record<string, (s: TaskService) => Promise<unknown>> = {
+      createFromDTO: (s) => s.createFromDTO({ data }),
+      putFromDTO: (s) => s.putFromDTO({ data }),
+      patchFromDTO: (s) => s.patchFromDTO({ data }),
+      patchLinksFromDTO: (s) => s.patchLinksFromDTO({ data }),
+      setCompleted: (s) => s.setCompleted({ taskId: "t1", completed: true }),
+      setAssignee: (s) => s.setAssignee({ taskId: "t1", assigneeId: "a2" }),
+      clearAssignee: (s) => s.clearAssignee({ taskId: "t1" }),
+      deleteTask: (s) => s.deleteTask({ taskId: "t1" }),
+    };
+
+    it.each(Object.keys(writes))("%s answers 403 and writes nothing", async (name) => {
+      rbac.can.mockResolvedValue(false);
+      await expect(writes[name](service)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(rbac.can).toHaveBeenCalledWith({ userId: "actor", moduleId: TODOS_MODULE_IDS.Task, action: "read" });
+      for (const write of [
+        "create",
+        "put",
+        "patch",
+        "replaceLinks",
+        "setAssignee",
+        "clearAssignee",
+        "setCompleted",
+        "deleteWithComments",
+      ])
+        expect((repo as any)[write]).not.toHaveBeenCalled();
+      expect(repo.findTask).not.toHaveBeenCalled();
+    });
   });
 
   const postData = (relationships: Record<string, any> = {}) => ({
@@ -424,6 +479,8 @@ describe("TaskService", () => {
         emitter as any,
         descriptor,
         required,
+        { loadRoles: vi.fn() } as any,
+        rbac as any,
       );
       await expect(strict.patchLinksFromDTO({ data: linksData({}) })).rejects.toThrow(
         new BadRequestException("tags is required"),
@@ -710,6 +767,436 @@ describe("TaskService", () => {
       expect(params.completedFilter).toBe("overdue");
       expect(jsonApi.buildList).toHaveBeenCalledWith(descriptor.model, [], expect.anything());
       await expect(call(service, { query: {}, sort: "-content" })).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+});
+
+describe("TaskService with record links", () => {
+  const orderMeta = { type: "orders", endpoint: "orders", nodeName: "order", labelName: "Order" };
+  const quoteMeta = { type: "quotes", endpoint: "quotes", nodeName: "quote", labelName: "Quote" };
+  const logMeta = { type: "logs", endpoint: "logs", nodeName: "log", labelName: "Log" };
+  const recordConfig: TodosModuleConfig = {
+    taskPath: () => "/x",
+    relationships: [
+      {
+        key: "orders",
+        model: orderMeta,
+        relationship: "RELATES_TO",
+        direction: "out",
+        cardinality: "many",
+        access: "record",
+        dtoKey: "orderList",
+      },
+      {
+        key: "quotes",
+        model: quoteMeta,
+        relationship: "RELATES_TO",
+        direction: "out",
+        cardinality: "many",
+        access: "record",
+      },
+      { key: "tags", model: tagMeta, relationship: "TAGGED", direction: "out", cardinality: "many" },
+      {
+        key: "sources",
+        model: sourceMeta,
+        relationship: "DERIVED_FROM",
+        direction: "out",
+        cardinality: "many",
+        access: "record",
+        readOnly: true,
+      },
+      {
+        key: "logs",
+        model: logMeta,
+        relationship: "FOR_TASK",
+        direction: "in",
+        cardinality: "many",
+        access: "record",
+        grantOnly: true,
+      },
+    ],
+  };
+
+  type State = { visible: any; stored: any };
+
+  let descriptor: ReturnType<typeof buildTaskDescriptor>;
+  let repo: RepoMock;
+  let jsonApi: { buildSingle: any; buildList: any; buildEmpty: any; fieldAccessResolver: any };
+  let queue: Mocked<Pick<Queue, "add">>;
+  let emitter: Mocked<Pick<EventEmitter2, "emit">>;
+  let cls: ClsService;
+  let security: Mocked<Pick<SecurityService, "loadRoles">>;
+  let service: TaskService;
+  /** What the repository reads now, and after the next write (unchanged when not set). */
+  let state: State;
+  let after: State | undefined;
+
+  const refs = (ids: string[]) => ids.map((id) => ({ id }));
+  const task = (orders: string[], extra: Record<string, any> = {}) => ({
+    id: "t1",
+    name: "A",
+    content: "[]",
+    completed: false,
+    owner: { id: "owner" },
+    assignee: { id: "a1" },
+    orders: refs(orders),
+    quotes: [],
+    tags: refs(["g1"]),
+    sources: [],
+    ...extra,
+  });
+  const linked = (type: string, ids: string[]) => ({ data: ids.map((id) => ({ type, id })) });
+  const dto = (parts: Record<string, any>) => ({ type: "tasks", id: "t1", ...parts }) as any;
+  const events = (name: string) => emitter.emit.mock.calls.filter(([event]) => event === name);
+  const as = <T>(userId: string, fn: () => Promise<T>): Promise<T> =>
+    cls.run(async () => {
+      cls.set("userId", userId);
+      cls.set("companyId", "c1");
+      return fn();
+    });
+
+  beforeEach(() => {
+    descriptor = buildTaskDescriptor(recordConfig);
+    state = { visible: task(["o1"]), stored: task(["o1", "o2"]) };
+    after = undefined;
+    const readable = ["o1", "o3", "q1"];
+    const write = <T>(result: T) =>
+      vi.fn(async () => {
+        if (after) state = after;
+        return result;
+      }) as any;
+    repo = {
+      findTask: vi.fn(async () => state.visible) as any,
+      findStoredTask: vi.fn(async () => state.stored) as any,
+      findReadableLinkedIds: vi.fn(async (params: { ids: string[] }) =>
+        params.ids.filter((id) => readable.includes(id)),
+      ) as any,
+      isVisible: vi.fn().mockResolvedValue(true),
+      findFiltered: vi.fn().mockResolvedValue([]),
+      findByLinked: vi.fn().mockResolvedValue([]),
+      findByUser: vi.fn().mockResolvedValue([]),
+      create: write(undefined),
+      put: write(undefined),
+      patch: write(undefined),
+      replaceLinks: write(undefined),
+      setAssignee: write(undefined),
+      clearAssignee: write(undefined),
+      setCompleted: write(true),
+      deleteWithComments: write(undefined),
+      setReadOnlyLink: write(undefined),
+      removeFromRelationship: write(undefined),
+      addToRelationship: write(undefined),
+    };
+    jsonApi = {
+      buildSingle: vi.fn(async (_model: unknown, record: unknown) => ({ data: record })),
+      buildList: vi.fn(),
+      buildEmpty: vi.fn(async () => ({ data: null })),
+      fieldAccessResolver: { allows: vi.fn(async () => false) },
+    };
+    queue = { add: vi.fn().mockResolvedValue(undefined) as any };
+    emitter = { emit: vi.fn() };
+    cls = new ClsService(new AsyncLocalStorage());
+    security = { loadRoles: vi.fn().mockResolvedValue(undefined) };
+    service = new TaskService(
+      jsonApi as any,
+      repo as any,
+      queue as any,
+      cls,
+      emitter as any,
+      descriptor,
+      recordConfig,
+      security as any,
+      { can: vi.fn().mockResolvedValue(true) } as any,
+    );
+  });
+
+  afterEach(() => {
+    for (const label of ["Task", "Order", "Quote", "Tag", "Source", "Log"]) entityTenancyRegistry.unregister(label);
+    entityDescriptorRegistry.unregister("tasks");
+  });
+
+  const patchLinks = (relationships: Record<string, any>) =>
+    as("actor", () => service.patchLinksFromDTO({ data: dto({ relationships }) }));
+
+  it("keeps hidden links when the user replaces the visible ones", async () => {
+    await patchLinks({ orderList: linked("orders", ["o3"]) });
+    expect(repo.replaceLinks).toHaveBeenCalledWith({
+      taskId: "t1",
+      links: { orders: ["o3", "o2"], quotes: [], tags: [] },
+    });
+    expect(repo.findReadableLinkedIds).toHaveBeenCalledWith({ key: "orders", ids: ["o3"] });
+  });
+
+  it("keeps hidden links on a links PATCH that leaves the link out", async () => {
+    await patchLinks({ quotes: linked("quotes", ["q1"]) });
+    expect(repo.replaceLinks).toHaveBeenCalledWith({
+      taskId: "t1",
+      links: { orders: ["o2"], quotes: ["q1"], tags: [] },
+    });
+  });
+
+  it("keeps hidden links on PUT, also when the body leaves the link out", async () => {
+    await as("actor", () =>
+      service.putFromDTO({
+        data: dto({ attributes: { name: "A" }, relationships: { orderList: linked("orders", ["o3"]) } }),
+      }),
+    );
+    expect(repo.put.mock.calls[0][0]).toMatchObject({ orders: ["o3", "o2"], quotes: [] });
+    await as("actor", () => service.putFromDTO({ data: dto({ attributes: { name: "A" } }) }));
+    expect(repo.put.mock.calls[1][0]).toMatchObject({ orders: ["o2"], quotes: [] });
+  });
+
+  it("patchFromDTO keeps hidden links when links are sent", async () => {
+    await as("actor", () =>
+      service.patchFromDTO({ data: dto({ relationships: { orderList: linked("orders", ["o3"]) } }) }),
+    );
+    expect(repo.patch).toHaveBeenCalledWith({ id: "t1", orders: ["o3", "o2"] });
+    await as("actor", () => service.patchFromDTO({ data: dto({ attributes: { name: "B" } }) }));
+    expect(repo.patch).toHaveBeenLastCalledWith({ id: "t1", name: "B" });
+  });
+
+  it.each([
+    ["setCompleted", (s: TaskService) => s.setCompleted({ taskId: "t1", completed: false }), {}],
+    ["setAssignee", (s: TaskService) => s.setAssignee({ taskId: "t1", assigneeId: "a1" }), {}],
+    ["clearAssignee", (s: TaskService) => s.clearAssignee({ taskId: "t1" }), { assignee: undefined }],
+  ])("a request that changes nothing answers with the visible links only: %s", async (_name, call, extra) => {
+    state = { visible: task(["o1"], extra), stored: task(["o1", "o2"], extra) };
+    await expect(as("actor", () => call(service))).resolves.toEqual({ data: state.visible });
+    expect(jsonApi.buildSingle).toHaveBeenCalledTimes(1);
+    expect(jsonApi.buildSingle).toHaveBeenCalledWith(descriptor.model, state.visible);
+    expect(emitter.emit).not.toHaveBeenCalled();
+  });
+
+  it("a write answers with the visible links only", async () => {
+    after = { visible: task(["o1"], { name: "B" }), stored: task(["o1", "o2"], { name: "B" }) };
+    const answer = await as("actor", () => service.patchFromDTO({ data: dto({ attributes: { name: "B" } }) }));
+    expect(answer).toEqual({ data: after.visible });
+    expect(events(TodosEvent.TaskUpdated)[0][1]).toMatchObject({ task: after.stored });
+  });
+
+  it("answers not found, and announces nothing, when the task was deleted meanwhile", async () => {
+    after = { visible: null, stored: null };
+    await expect(as("actor", () => service.setAssignee({ taskId: "t1", assigneeId: "a2" }))).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(emitter.emit).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
+    expect(jsonApi.buildEmpty).not.toHaveBeenCalled();
+  });
+
+  it("answers not found and writes nothing when the task goes between the two reads", async () => {
+    state = { visible: task(["o1"]), stored: null };
+    await expect(patchLinks({ orderList: linked("orders", ["o1"]) })).rejects.toBeInstanceOf(NotFoundException);
+    expect(repo.replaceLinks).not.toHaveBeenCalled();
+  });
+
+  it("accepts a stored link sent back after access to it was lost", async () => {
+    await patchLinks({ orderList: linked("orders", ["o1", "o2"]) });
+    expect(repo.replaceLinks).toHaveBeenCalledWith({
+      taskId: "t1",
+      links: { orders: ["o1", "o2"], quotes: [], tags: [] },
+    });
+  });
+
+  it.each([
+    [
+      "PATCH links",
+      (s: TaskService) =>
+        s.patchLinksFromDTO({ data: dto({ relationships: { orderList: linked("orders", ["o1", "o9"]) } }) }),
+    ],
+    [
+      "PUT",
+      (s: TaskService) =>
+        s.putFromDTO({
+          data: dto({ attributes: { name: "A" }, relationships: { orderList: linked("orders", ["o9"]) } }),
+        }),
+    ],
+    [
+      "PATCH",
+      (s: TaskService) => s.patchFromDTO({ data: dto({ relationships: { orderList: linked("orders", ["o9"]) } }) }),
+    ],
+    [
+      "create",
+      (s: TaskService) =>
+        s.createFromDTO({
+          data: dto({ attributes: { name: "A" }, relationships: { orderList: linked("orders", ["o9"]) } }),
+        }),
+    ],
+  ])("answers not found for a new link the user cannot read: %s", async (_name, call) => {
+    await expect(as("actor", () => call(service))).rejects.toThrow(new NotFoundException("Linked record not found"));
+    for (const write of [repo.create, repo.put, repo.patch, repo.replaceLinks, repo.setCompleted])
+      expect(write).not.toHaveBeenCalled();
+    expect(emitter.emit).not.toHaveBeenCalled();
+  });
+
+  it("drops duplicate ids", async () => {
+    await patchLinks({ orderList: linked("orders", ["o1", "o1"]) });
+    expect(repo.replaceLinks).toHaveBeenCalledWith({
+      taskId: "t1",
+      links: { orders: ["o1", "o2"], quotes: [], tags: [] },
+    });
+  });
+
+  it("answers { data: null } when the save ends the saver's access, after announcing the change", async () => {
+    after = { visible: null, stored: task(["o2"]) };
+    await expect(patchLinks({ orderList: linked("orders", []) })).resolves.toEqual({ data: null });
+    expect(jsonApi.buildSingle).not.toHaveBeenCalled();
+    expect(events(TodosEvent.TaskLinksChanged)[0][1]).toMatchObject({ task: after.stored, changes: ["orders"] });
+    expect(emitter.emit.mock.invocationCallOrder[0]).toBeLessThan(jsonApi.buildEmpty.mock.invocationCallOrder[0]);
+  });
+
+  it("queues the assignment of the new assignee even when the saver loses access", async () => {
+    after = { visible: null, stored: task(["o1", "o2"], { assignee: { id: "a2" } }) };
+    await expect(as("actor", () => service.setAssignee({ taskId: "t1", assigneeId: "a2" }))).resolves.toEqual({
+      data: null,
+    });
+    expect(queue.add).toHaveBeenCalledWith(
+      "task_assigned",
+      { taskId: "t1", actorId: "actor", companyId: "c1", recipientId: "a2" },
+      jobId("task_assigned"),
+    );
+  });
+
+  it("does not announce hidden links as changed", async () => {
+    after = { visible: task(["o1"], { name: "B" }), stored: task(["o1", "o2"], { name: "B" }) };
+    await as("actor", () => service.patchFromDTO({ data: dto({ attributes: { name: "B" } }) }));
+    expect(events(TodosEvent.TaskLinksChanged)).toHaveLength(0);
+
+    after = {
+      visible: task(["o1"], { name: "B" }),
+      stored: task(["o1", "o2"], { name: "B", sources: refs(["s1"]) }),
+    };
+    await as("actor", () => service.setReadOnlyLink({ taskId: "t1", key: "sources", ids: ["s1"] }));
+    expect(events(TodosEvent.TaskLinksChanged)).toHaveLength(1);
+    expect(events(TodosEvent.TaskLinksChanged)[0][1]).toMatchObject({ changes: ["sources"] });
+  });
+
+  it("deleteTask announces the stored task", async () => {
+    await as("actor", () => service.deleteTask({ taskId: "t1" }));
+    expect(events(TodosEvent.TaskDeleted)[0][1]).toMatchObject({ task: state.stored });
+  });
+
+  it("keeps the notes of a new task for a user with Create but not Update", async () => {
+    // fieldAccessResolver refuses "update" on the Task module.
+    await as("actor", async () => {
+      const data = await service.restrictWrites(dto({ attributes: { name: "A", content: "[1]" } }));
+      await service.createFromDTO({ data });
+    });
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ content: "[1]" }));
+  });
+
+  it.each([
+    ["absent", { name: "A" }],
+    // the ValidationPipe's DTO instance may carry the property with no value
+    ["undefined", { name: "A", content: undefined }],
+  ])("PUT without content clears the notes, as before (%s)", async (_name, attributes) => {
+    await as("actor", () => service.putFromDTO({ data: dto({ attributes }) }));
+    expect(repo.put.mock.calls[0][0].content).toBeNull();
+  });
+
+  it("PUT keeps the content it is sent", async () => {
+    await as("actor", () => service.putFromDTO({ data: dto({ attributes: { name: "A", content: "[2]" } }) }));
+    expect(repo.put.mock.calls[0][0].content).toBe("[2]");
+  });
+
+  it("lists the linked elements of the stored task for cache clearing", async () => {
+    await expect(service.findLinkedElements({ taskId: "t1" })).resolves.toEqual([
+      { type: "orders", id: "o1" },
+      { type: "orders", id: "o2" },
+      { type: "tags", id: "g1" },
+    ]);
+  });
+
+  describe("the inherited relationship helpers", () => {
+    const item = { type: "orders", id: "o1" };
+
+    it("answer not found for a hidden task and write nothing", async () => {
+      state = { visible: null, stored: task(["o2"]) };
+      const params = { id: "t1", relationship: "orders", data: [item] };
+      await expect(as("actor", () => service.addToRelationshipFromDTO(params))).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(as("actor", () => service.removeFromRelationshipFromDTO(params))).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(repo.addToRelationship).not.toHaveBeenCalled();
+      expect(repo.removeFromRelationship).not.toHaveBeenCalled();
+    });
+
+    const add = (ids: string[]) =>
+      as("actor", () =>
+        service.addToRelationshipFromDTO({
+          id: "t1",
+          relationship: "orders",
+          data: ids.map((id) => ({ type: "orders", id })),
+        }),
+      );
+
+    it("add answers not found for a record the user cannot read, and writes nothing", async () => {
+      await expect(add(["o3", "o9"])).rejects.toBeInstanceOf(NotFoundException);
+      expect(repo.addToRelationship).not.toHaveBeenCalled();
+    });
+
+    it("add writes only the new records and accepts a stored one", async () => {
+      await add(["o2", "o3"]);
+      expect(repo.addToRelationship).toHaveBeenCalledWith(
+        expect.objectContaining({ relationship: "orders", items: [{ id: "o3", edgeProps: {} }] }),
+      );
+    });
+
+    it("add of stored records only writes nothing and answers with the visible links", async () => {
+      await expect(add(["o2"])).resolves.toEqual({ data: task(["o1"]) });
+      expect(repo.addToRelationship).not.toHaveBeenCalled();
+    });
+
+    it("remove keeps a link the user cannot see", async () => {
+      const data = [item, { type: "orders", id: "o2" }];
+      await as("actor", () => service.removeFromRelationshipFromDTO({ id: "t1", relationship: "orders", data }));
+      expect(repo.removeFromRelationship).toHaveBeenCalledWith({ id: "t1", relationship: "orders", itemIds: ["o1"] });
+    });
+
+    it("a removal that ends the saver's access answers { data: null }", async () => {
+      after = { visible: null, stored: task(["o2"]) };
+      await expect(
+        as("actor", () => service.removeFromRelationshipFromDTO({ id: "t1", relationship: "orders", data: [item] })),
+      ).resolves.toEqual({ data: null });
+      expect(repo.removeFromRelationship).toHaveBeenCalledWith({ id: "t1", relationship: "orders", itemIds: ["o1"] });
+    });
+  });
+
+  it("isTaskVisible asks the repository as the current user", async () => {
+    repo.isVisible.mockResolvedValueOnce(false);
+    await expect(service.isTaskVisible({ taskId: "t1" })).resolves.toBe(false);
+    expect(repo.isVisible).toHaveBeenCalledWith({ taskId: "t1" });
+  });
+
+  it("isTaskVisibleTo reads as that user with their own roles", async () => {
+    const seen: Record<string, unknown> = {};
+    security.loadRoles.mockImplementation(async () => {
+      seen.rolesBeforeLoad = cls.get("rbacRoles");
+      cls.set("rbacRoles", ["role-of-u2"]);
+    });
+    repo.isVisible.mockImplementation(async () => {
+      for (const key of ["userId", "companyId", "isAutomatedJob", "rbacRoles", "rbacSystem"]) seen[key] = cls.get(key);
+      return true;
+    });
+    await as("actor", async () => {
+      cls.set("isAutomatedJob", true);
+      cls.set("rbacSystem", true);
+      cls.set("rbacRoles", ["role-of-actor"]);
+      await expect(service.isTaskVisibleTo({ taskId: "t1", userId: "u2" })).resolves.toBe(true);
+      // the caller's own context is untouched
+      expect(cls.get("userId")).toBe("actor");
+      expect(cls.get("isAutomatedJob")).toBe(true);
+      expect(cls.get("rbacRoles")).toEqual(["role-of-actor"]);
+    });
+    expect(seen).toEqual({
+      rolesBeforeLoad: undefined,
+      userId: "u2",
+      companyId: "c1",
+      isAutomatedJob: false,
+      rbacRoles: ["role-of-u2"],
+      rbacSystem: undefined,
     });
   });
 });

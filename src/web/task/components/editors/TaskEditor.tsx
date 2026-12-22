@@ -36,15 +36,15 @@ import { useForm } from "react-hook-form";
 import { v4 } from "uuid";
 import { z } from "zod";
 import type { TaskPriority } from "../../../../shared/task.priority";
-import { getTodosConfig, TodosWebRelationshipConfig } from "../../../config/todos.config";
-import { getTodosUiConfig, useTodosEditorProps } from "../../../config/todos.ui.config";
+import { getLinkedLabel, getTodosConfig, TodosWebRelationshipConfig } from "../../../config/todos.config";
+import { getTodosUiConfig, TaskLinkValue, useTodosEditorProps } from "../../../config/todos.ui.config";
 import { TaskCommentEditor } from "../../../taskcomment/components/forms/TaskCommentEditor";
 import { TaskCommentList } from "../../../taskcomment/components/lists/TaskCommentList";
 import { TaskCommentProvider } from "../../../taskcomment/contexts/TaskCommentContext";
 import { TodosModules } from "../../../todos.modules";
-import { isTaskGoneError } from "../../../utils/isNotFoundError";
+import { isNotFoundError, isTaskGoneError } from "../../../utils/isNotFoundError";
 import { useTaskContext } from "../../contexts/TaskContext";
-import { TaskInterface, TaskLinkedEntity } from "../../data/TaskInterface";
+import { TaskInterface } from "../../data/TaskInterface";
 import { TaskService } from "../../data/TaskService";
 import { getTaskPrioritiesSelectOptions } from "../../lib/task.priority.options";
 import { dueDateAsLocal } from "../../utils/dueDate";
@@ -86,7 +86,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
 
   const config = getTodosConfig();
   const relationships = config.relationships.filter((relationship) => !relationship.readOnly);
-  const selectors = getTodosUiConfig().selectors ?? {};
+  const { linkPicker: LinkPicker, selectors = {} } = getTodosUiConfig();
 
   // A new task is always editable (its creation is checked by the API); a saved one needs Update on it.
   const canEdit = !task || hasPermissionToModule({ module: TodosModules.Task, action: Action.Update, data: task });
@@ -97,18 +97,20 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     !task?.content || (Array.isArray(task.content) && task.content.length === 0),
   );
 
+  /** One link of a saved task, as the form holds it. */
+  const linkValueOf = (saved: TaskInterface, relationship: TodosWebRelationshipConfig) => {
+    const toValue = (entity: any) => ({ id: entity.id, name: getLinkedLabel(relationship, entity) });
+    if (relationship.cardinality === "many") return saved.relatedMany(relationship.key).map(toValue);
+    const entity = saved.related(relationship.key);
+    return entity ? toValue(entity) : undefined;
+  };
+
   const defaultValues = useMemo(() => {
     const related: RelatedValues = {};
     for (const relationship of relationships) {
       const key = relationship.key;
       if (task) {
-        related[key] =
-          relationship.cardinality === "many"
-            ? task.relatedMany<TaskLinkedEntity>(key).map((entity) => ({ id: entity.id, name: entity.name ?? "" }))
-            : (() => {
-                const entity = task.related<TaskLinkedEntity>(key);
-                return entity ? { id: entity.id, name: entity.name ?? "" } : undefined;
-              })();
+        related[key] = linkValueOf(task, relationship);
       } else if (scope?.key === key) {
         const value = { id: scope.id, name: "" };
         related[key] = relationship.cardinality === "many" ? [value] : value;
@@ -176,14 +178,27 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
 
   const pending = useRef<{ name?: string; content?: unknown }>({});
 
+  // The task the editor shows now: a save can resolve after the editor moved on to another one.
+  const shownTaskId = useRef(task?.id);
+  shownTaskId.current = task?.id;
+
+  const closeLostTask = () => {
+    if (shownTaskId.current !== task?.id) return;
+    save.cancel();
+    pending.current = {};
+    hideTaskEditor();
+  };
+
+  // A save answers undefined when the user can no longer see the task: the editor closes, with no message.
+  const applySaved = (updated?: TaskInterface) => {
+    if (updated) setCurrentTask(updated);
+    else closeLostTask();
+  };
+
   // Only a task that is gone (404) closes the editor; any other failure keeps it open with the typed values.
   const handleSaveError = (error: unknown) => {
     errorToast({ title: t("task.errors.save"), error });
-    if (isTaskGoneError(error)) {
-      save.cancel();
-      pending.current = {};
-      hideTaskEditor();
-    }
+    if (isTaskGoneError(error)) closeLostTask();
   };
 
   const flush = async () => {
@@ -193,7 +208,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     try {
       const updated = await TaskService.patch({ id: task.id, ...changes });
       // Only a name change goes back into the context, so the notes editor is never re-seeded while typing.
-      if (changes.name !== undefined && updated) setCurrentTask(updated);
+      if (!updated || changes.name !== undefined) applySaved(updated);
     } catch (error) {
       handleSaveError(error);
     }
@@ -225,7 +240,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
   const updateDueDate = async (date?: Date) => {
     if (!task || !canEdit) return;
     try {
-      setCurrentTask(await TaskService.patch({ id: task.id, dueDate: date ?? null }));
+      applySaved(await TaskService.patch({ id: task.id, dueDate: date ?? null }));
     } catch (error) {
       handleSaveError(error);
     }
@@ -235,7 +250,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     if (!task || !canEdit) return;
     try {
       // An empty or null value clears it: Base UI Select can emit null.
-      setCurrentTask(await TaskService.patch({ id: task.id, priority: (value || null) as TaskPriority | null }));
+      applySaved(await TaskService.patch({ id: task.id, priority: (value || null) as TaskPriority | null }));
     } catch (error) {
       handleSaveError(error);
     }
@@ -244,10 +259,17 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
   const updateAssignee = async (user?: UserInterface) => {
     if (!task || !canEdit) return;
     try {
-      setCurrentTask(
-        user
-          ? await TaskService.changeAssignee({ taskId: task.id, assigneeId: user.id })
-          : await TaskService.clearAssignee({ taskId: task.id }).then(() => TaskService.findOne({ id: task.id })),
+      if (user) {
+        applySaved(await TaskService.changeAssignee({ taskId: task.id, assigneeId: user.id }));
+        return;
+      }
+      await TaskService.clearAssignee({ taskId: task.id });
+      // Clearing answers with no task: read it again. "Not found" means the user could see it only as assignee.
+      applySaved(
+        await TaskService.findOne({ id: task.id }).catch((error: unknown) => {
+          if (isNotFoundError(error)) return undefined;
+          throw error;
+        }),
       );
     } catch (error) {
       handleSaveError(error);
@@ -257,7 +279,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
   const toggleCompleted = async () => {
     if (!task || !canEdit) return;
     try {
-      setCurrentTask(await TaskService.toggleComplete({ taskId: task.id, completed: !task.completed }));
+      applySaved(await TaskService.toggleComplete({ taskId: task.id, completed: !task.completed }));
     } catch (error) {
       handleSaveError(error);
     }
@@ -266,15 +288,38 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
   const onRelatedChange = async () => {
     if (!task || !canEdit) return;
     try {
-      setCurrentTask(
+      applySaved(
         await TaskService.patchRelationships({
           id: task.id,
           related: toRelatedIds(relationships, form.getValues("related") as RelatedValues),
         }),
       );
     } catch (error) {
-      handleSaveError(error);
+      if (isTaskGoneError(error)) await handleLinkNotFound(error);
+      else handleSaveError(error);
     }
+  };
+
+  // "Not found" on a link save is either the task or the record just chosen, deleted or hidden meanwhile.
+  // Reading the task tells them apart: while it is there, the editor stays open with the links as stored.
+  const handleLinkNotFound = async (error: unknown) => {
+    if (!task) return;
+    let stored: TaskInterface;
+    try {
+      stored = await TaskService.findOne({ id: task.id });
+    } catch (readError) {
+      handleSaveError(isNotFoundError(readError) ? error : readError);
+      return;
+    }
+    errorToast({ title: t("task.errors.save"), error });
+    if (shownTaskId.current !== task.id) return;
+    setCurrentTask(stored);
+    form.setValue(
+      "related",
+      Object.fromEntries(
+        relationships.map((relationship) => [relationship.key, linkValueOf(stored, relationship)]),
+      ) as any,
+    );
   };
 
   // The app may have no page for a task (no taskPath, or none for this task): then there is no link to copy.
@@ -318,18 +363,53 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     setTaskEditorShown(open);
   };
 
-  const visibleSelectors = relationships.filter(
-    (relationship) => selectors[relationship.key] && relationship.key !== scope?.key,
-  );
+  const visibleSelectors = LinkPicker
+    ? []
+    : relationships.filter((relationship) => selectors[relationship.key] && relationship.key !== scope?.key);
+
+  // The links the picker may change: an immutable one is fixed once the task is saved, and a `one` link of the
+  // page's own type holds the page's own record.
+  const pickerRelationships = LinkPicker
+    ? relationships.filter(
+        (relationship) =>
+          !(task && relationship.immutable) && !(relationship.cardinality === "one" && relationship.key === scope?.key),
+      )
+    : [];
 
   // A new task cannot be created until every required `one` link it can pick has a value (the API refuses it).
   const watchedRelated = form.watch("related") as RelatedValues | undefined;
   const missingRequired =
     !task &&
-    visibleSelectors.some(
+    [...visibleSelectors, ...pickerRelationships].some(
       (relationship) =>
         relationship.required && relationship.cardinality === "one" && !watchedRelated?.[relationship.key],
     );
+
+  const isOwnRecord = (key: string, id: string) => key === scope?.key && id === scope.id;
+
+  const pickerValue: Record<string, TaskLinkValue[]> = {};
+  for (const { key } of pickerRelationships) {
+    const value = watchedRelated?.[key];
+    pickerValue[key] = (Array.isArray(value) ? value : value ? [value] : [])
+      .filter((link) => !isOwnRecord(key, link.id))
+      .map((link) => ({ id: link.id, name: link.name ?? "" }));
+  }
+
+  const onPickerChange = (value: Record<string, TaskLinkValue[]>) => {
+    for (const { key, cardinality } of pickerRelationships) {
+      const links = value[key];
+      if (!links) continue;
+      if (cardinality === "many") {
+        const current = (form.getValues(`related.${key}`) as EntityValue[] | undefined) ?? [];
+        const own = current.filter((link) => isOwnRecord(key, link.id));
+        // By id: the picker does not know the page's own record, so its search can add it again.
+        const merged = new Map([...own, ...links].map((link) => [link.id, link]));
+        form.setValue(`related.${key}`, [...merged.values()], { shouldDirty: true });
+        // A `one` link holds one record: the last chosen replaces the one before.
+      } else form.setValue(`related.${key}`, links.at(-1), { shouldDirty: true });
+    }
+    onRelatedChange();
+  };
 
   const headerActions = task ? (
     <>
@@ -476,6 +556,25 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
               )}
             </FormFieldWrapper>
 
+            {LinkPicker && pickerRelationships.length > 0 && (
+              <FormFieldWrapper
+                form={form}
+                name="related"
+                label={t("task.fields.relationships.label")}
+                className="mt-2 border-t pt-2"
+                testId="task-editor-links"
+              >
+                {() => (
+                  <LinkPicker
+                    value={pickerValue}
+                    relationships={pickerRelationships}
+                    disabled={!canEdit}
+                    onChange={onPickerChange}
+                  />
+                )}
+              </FormFieldWrapper>
+            )}
+
             {visibleSelectors.length > 0 && (
               <div className="mt-2 grid grid-cols-2 gap-x-4 border-t pt-2">
                 {visibleSelectors.map((relationship) => {
@@ -505,6 +604,12 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
               </div>
             )}
           </fieldset>
+
+          {task?.hasHiddenLinks && (
+            <p data-testid="task-editor-hidden-links" className="text-muted-foreground text-xs/relaxed">
+              {t("task.fields.related.hidden")}
+            </p>
+          )}
 
           {task && taskEditorShown && (
             <Tabs defaultValue="comments" className="mt-4">

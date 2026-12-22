@@ -16,7 +16,7 @@ import {
   ValidateBy,
   ValidateNested,
 } from "class-validator";
-import type { TodosModuleConfig, TodosRelationshipConfig } from "../../config/todos.config";
+import { linkRelationships, type TodosModuleConfig, type TodosRelationshipConfig } from "../../config/todos.config";
 import { TaskPriority } from "../../../shared/task.priority";
 import { taskMeta } from "../entities/task.meta";
 
@@ -173,7 +173,7 @@ function NoNullPatchAttributes(): Decorator {
  * properties are decorated in code, everything else is a plain decorated class.
  */
 export function buildTaskDtos(config: TodosModuleConfig): TaskDtoClasses {
-  const writable = config.relationships.filter((entry) => !entry.readOnly);
+  const writable = linkRelationships(config).filter((entry) => !entry.readOnly);
   const wrappers = new Map(writable.map((entry) => [entry.key, buildLinkWrapper(entry)]));
   const propertyOf = (entry: TodosRelationshipConfig) => entry.dtoKey ?? entry.key;
 

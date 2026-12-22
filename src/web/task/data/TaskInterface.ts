@@ -24,6 +24,8 @@ export interface TaskInterface extends ApiDataInterface {
   get completed(): boolean;
   get creator(): UserInterface | undefined;
   get assignee(): UserInterface | undefined;
+  /** True when the task also has links to records this user cannot see. */
+  get hasHiddenLinks(): boolean;
   related<T extends ApiDataInterface = ApiDataInterface>(key: string): T | undefined;
   relatedMany<T extends ApiDataInterface = ApiDataInterface>(key: string): T[];
 }

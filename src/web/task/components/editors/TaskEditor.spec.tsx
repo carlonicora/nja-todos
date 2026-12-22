@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureTodos, type TodosWebConfig } from "../../../config/todos.config";
-import { configureTodosUi } from "../../../config/todos.ui.config";
+import { configureTodosUi, type TaskLinkPickerProps } from "../../../config/todos.ui.config";
 import { TaskProvider, useTaskContext } from "../../contexts/TaskContext";
 import { TaskEditor } from "./TaskEditor";
 
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   toggleComplete: vi.fn(),
   changeAssignee: vi.fn(),
   clearAssignee: vi.fn(),
+  patchRelationships: vi.fn(),
   findOne: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("../../data/TaskService", () => ({
     toggleComplete: mocks.toggleComplete,
     changeAssignee: mocks.changeAssignee,
     clearAssignee: mocks.clearAssignee,
+    patchRelationships: mocks.patchRelationships,
     findOne: mocks.findOne,
     create: mocks.create,
     update: mocks.update,
@@ -62,7 +64,7 @@ vi.mock("@carlonicora/nextjs-jsonapi/components", async (importOriginal) => ({
       onClick={() => p.onChange?.([{ type: "paragraph", content: "Bring snacks" }], false)}
     />
   ),
-  UserSelector: () => <div data-testid="user-selector-stub" />,
+  UserSelector: (p: any) => <div data-testid="user-selector-stub" onClick={() => p.onChange?.(undefined)} />,
   errorToast: mocks.errorToast,
 }));
 vi.mock("@carlonicora/nextjs-jsonapi/core", async (importOriginal) => ({
@@ -526,5 +528,248 @@ describe("TaskEditor", () => {
     await waitFor(() => expect(screen.queryByTestId("task-editor")).toBeNull());
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.patch).not.toHaveBeenCalled();
+  });
+
+  describe("links and saves that end access", () => {
+    const order = { key: "order", module: () => ({ name: "orders" }) as any, cardinality: "many" as const };
+    const customer = { key: "customer", module: () => ({ name: "customers" }) as any, cardinality: "one" as const };
+    const linkedTask = {
+      ...task,
+      related: (key: string) => (key === "customer" ? { id: "k1", name: "Acme" } : undefined),
+      relatedMany: (key: string) =>
+        key === "order"
+          ? [
+              { id: "o1", name: "Order 1", number: 1 },
+              { id: "o2", name: "Order 2", number: 2 },
+            ]
+          : [],
+    };
+    let picker: TaskLinkPickerProps | undefined;
+    const LinkPicker = (props: TaskLinkPickerProps) => {
+      picker = props;
+      return <div data-testid="link-picker" />;
+    };
+
+    function renderOnOrder(edited: any = linkedTask) {
+      return render(
+        <TaskProvider scope={{ key: "order", id: "o1" }}>
+          <Opener task={edited} />
+          <TaskEditor />
+        </TaskProvider>,
+      );
+    }
+
+    beforeEach(() => {
+      picker = undefined;
+      mocks.hasPermission.mockReturnValue(true);
+      configure({ relationships: [order, customer] });
+      configureTodosUi({
+        linkPicker: LinkPicker,
+        selectors: { customer: () => <div data-testid="customer-selector" /> },
+      });
+    });
+
+    it("shows the injected picker instead of the per-type selectors", async () => {
+      renderOnOrder();
+
+      const field = await screen.findByTestId("task-editor-links");
+      expect(field).toContainElement(screen.getByTestId("link-picker"));
+      expect(field.querySelector('[data-slot="field-label"]')?.textContent).toBe("task.fields.relationships.label");
+      expect(document.querySelector('[data-testid^="task-editor-related-"]')).toBeNull();
+      expect(picker!.relationships.map((relationship) => relationship.key)).toEqual(["order", "customer"]);
+      expect(picker!.disabled).toBe(false);
+    });
+
+    it("leaves the page's own record out of the picker and keeps it on save", async () => {
+      mocks.patchRelationships.mockResolvedValue(linkedTask);
+      renderOnOrder();
+
+      await screen.findByTestId("task-editor-links");
+      expect(picker!.value.order).toEqual([{ id: "o2", name: "Order 2" }]);
+
+      await act(async () => picker!.onChange({ order: [] }));
+      expect(mocks.patchRelationships).toHaveBeenCalledWith({
+        id: "t1",
+        related: { order: ["o1"], customer: "k1" },
+      });
+      expect(picker!.value.order).toEqual([]);
+    });
+
+    it("saves the page's own record once when the picker adds it again", async () => {
+      mocks.patchRelationships.mockResolvedValue(linkedTask);
+      renderOnOrder();
+
+      await screen.findByTestId("task-editor-links");
+      await act(async () =>
+        picker!.onChange({
+          order: [
+            { id: "o1", name: "Order 1" },
+            { id: "o2", name: "Order 2" },
+          ],
+        }),
+      );
+      expect(mocks.patchRelationships).toHaveBeenCalledWith({
+        id: "t1",
+        related: { order: ["o1", "o2"], customer: "k1" },
+      });
+      expect(picker!.value.order).toEqual([{ id: "o2", name: "Order 2" }]);
+    });
+
+    it("converts a one link to an array and back, the last chosen record winning", async () => {
+      mocks.patchRelationships.mockResolvedValue(linkedTask);
+      renderOnOrder();
+
+      await screen.findByTestId("task-editor-links");
+      expect(picker!.value.customer).toEqual([{ id: "k1", name: "Acme" }]);
+
+      await act(async () =>
+        picker!.onChange({ ...picker!.value, customer: [...picker!.value.customer, { id: "k2", name: "Other" }] }),
+      );
+      expect(mocks.patchRelationships).toHaveBeenLastCalledWith({
+        id: "t1",
+        related: { order: ["o1", "o2"], customer: "k2" },
+      });
+
+      await act(async () => picker!.onChange({ ...picker!.value, customer: [] }));
+      expect(mocks.patchRelationships).toHaveBeenLastCalledWith({
+        id: "t1",
+        related: { order: ["o1", "o2"], customer: undefined },
+      });
+    });
+
+    it("does not offer an immutable link on a saved task", async () => {
+      configure({ relationships: [order, { ...customer, immutable: true }] });
+      renderOnOrder();
+
+      await screen.findByTestId("task-editor-links");
+      expect(picker!.relationships.map((relationship) => relationship.key)).toEqual(["order"]);
+      expect(picker!.value).not.toHaveProperty("customer");
+
+      fireEvent.click(screen.getByTestId("open-new"));
+      await waitFor(() =>
+        expect(picker!.relationships.map((relationship) => relationship.key)).toEqual(["order", "customer"]),
+      );
+    });
+
+    it("uses the relationship's label for a linked record", async () => {
+      configure({ relationships: [{ ...order, label: (entity: any) => `#${entity.number}` }, customer] });
+      renderOnOrder();
+
+      await screen.findByTestId("task-editor-links");
+      expect(picker!.value.order).toEqual([{ id: "o2", name: "#2" }]);
+    });
+
+    it("says that some links are hidden", async () => {
+      const { unmount } = renderOnOrder({ ...linkedTask, hasHiddenLinks: true });
+      expect((await screen.findByTestId("task-editor-hidden-links")).textContent).toBe("task.fields.related.hidden");
+      unmount();
+
+      renderOnOrder({ ...linkedTask, hasHiddenLinks: false });
+      await screen.findByTestId("task-editor");
+      expect(screen.queryByTestId("task-editor-hidden-links")).toBeNull();
+    });
+
+    it("does not put the task back into the context after a notes-only save", async () => {
+      vi.useFakeTimers();
+      mocks.patch.mockResolvedValue({ ...linkedTask, completed: true });
+      renderOnOrder();
+
+      fireEvent.click(screen.getByTestId("blocknote-task"));
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(mocks.patch).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("task-editor-complete").textContent).toBe("task.buttons.mark_complete");
+
+      fireEvent.change(screen.getByTestId("task-editor-name"), { target: { value: "New name" } });
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(screen.getByTestId("task-editor-complete").textContent).toBe("task.buttons.completed");
+    });
+
+    it("closes without a toast when a save returns undefined", async () => {
+      mocks.patchRelationships.mockResolvedValue(undefined);
+      renderOnOrder();
+
+      await screen.findByTestId("task-editor-links");
+      await act(async () => picker!.onChange({ order: [] }));
+
+      await waitFor(() => expect(screen.queryByTestId("task-editor")).toBeNull());
+      expect(mocks.errorToast).not.toHaveBeenCalled();
+    });
+
+    it("stays open with the stored links when the record just chosen is not found", async () => {
+      mocks.patchRelationships.mockRejectedValue({ status: 404 });
+      mocks.findOne.mockResolvedValue(linkedTask);
+      renderOnOrder();
+
+      await screen.findByTestId("task-editor-links");
+      await act(async () =>
+        picker!.onChange({ ...picker!.value, order: [...picker!.value.order, { id: "o9", name: "Deleted" }] }),
+      );
+
+      expect(mocks.errorToast).toHaveBeenCalledTimes(1);
+      expect(mocks.errorToast).toHaveBeenCalledWith(expect.objectContaining({ title: "task.errors.save" }));
+      expect(screen.getByTestId("task-editor")).toBeInTheDocument();
+      expect(picker!.value.order).toEqual([{ id: "o2", name: "Order 2" }]);
+    });
+
+    it("closes when a link save finds the task itself gone", async () => {
+      mocks.patchRelationships.mockRejectedValue({ status: 404 });
+      mocks.findOne.mockRejectedValue({ status: 404 });
+      renderOnOrder();
+
+      await screen.findByTestId("task-editor-links");
+      await act(async () => picker!.onChange({ order: [] }));
+
+      await waitFor(() => expect(screen.queryByTestId("task-editor")).toBeNull());
+      expect(mocks.errorToast).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes without a toast when a notes-only save returns undefined", async () => {
+      vi.useFakeTimers();
+      mocks.patch.mockResolvedValue(undefined);
+      renderOnOrder();
+
+      fireEvent.click(screen.getByTestId("blocknote-task"));
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      vi.useRealTimers();
+
+      await waitFor(() => expect(screen.queryByTestId("task-editor")).toBeNull());
+      expect(mocks.errorToast).not.toHaveBeenCalled();
+    });
+
+    it("closes without a toast when clearing the assignee ends access", async () => {
+      mocks.clearAssignee.mockResolvedValue(undefined);
+      mocks.findOne.mockRejectedValue({ status: 404 });
+      renderOnOrder();
+
+      await screen.findByTestId("task-editor");
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("user-selector-stub"));
+      });
+
+      await waitFor(() => expect(screen.queryByTestId("task-editor")).toBeNull());
+      expect(mocks.clearAssignee).toHaveBeenCalledWith({ taskId: "t1" });
+      expect(mocks.errorToast).not.toHaveBeenCalled();
+    });
+
+    it("a save that ends access leaves a task opened in the meantime alone", async () => {
+      let resolveToggle: (value: unknown) => void = () => {};
+      mocks.toggleComplete.mockReturnValue(new Promise((resolve) => (resolveToggle = resolve)));
+      renderOnOrder();
+
+      fireEvent.click(await screen.findByTestId("task-editor-complete"));
+      fireEvent.click(screen.getByTestId("open-new"));
+      await waitFor(() => expect(screen.queryByTestId("task-editor-complete")).toBeNull());
+      await act(async () => {
+        resolveToggle(undefined);
+      });
+
+      expect(screen.getByTestId("task-editor")).toBeInTheDocument();
+    });
   });
 });

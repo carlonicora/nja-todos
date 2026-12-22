@@ -6,6 +6,7 @@ import {
   JsonApiPaginator,
   JsonApiService,
   JsonApiSingleDocument,
+  RbacPermissionService,
   RelationshipDef,
 } from "@carlonicora/nestjs-neo4jsonapi";
 import { InjectQueue } from "@nestjs/bullmq";
@@ -21,6 +22,7 @@ import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Queue } from "bullmq";
 import { ClsService } from "nestjs-cls";
 import { TodosEvent } from "../../../shared/todos.events";
+import { TODOS_MODULE_IDS } from "../../../shared/todos.module.ids";
 import { TASK_COMMENT_DESCRIPTOR } from "../../config/todos.config";
 import type { TodosCommentEventPayload } from "../../events/todos.event.payloads";
 import { TODOS_QUEUE, todosJobId, TodosJobName, type TodosNotificationJobData } from "../../notifications/todos.queue";
@@ -34,10 +36,10 @@ import { TaskCommentRepository } from "../repositories/taskcomment.repository";
 const CONSTRAINT_VALIDATION_FAILED = "Neo.ClientError.Schema.ConstraintValidationFailed";
 
 /**
- * Task comments. Every method first loads the comment's task with TaskRepository.findTask, which
- * applies the task read rule: a task the user cannot see (or a missing one, or one of another
- * company) answers 404 before any comment is read or written. Only the author changes or deletes
- * a comment.
+ * Task comments. Every route's method first asks for Read on Task (403), then loads the comment's
+ * task with TaskRepository.findTask, which applies the task read rule: a task the user cannot see
+ * (or a missing one, or one of another company) answers 404 before anything is written. Only the
+ * author changes or deletes a comment.
  */
 @Injectable()
 export class TaskCommentService extends AbstractService<TaskComment, Record<string, RelationshipDef>> {
@@ -50,11 +52,13 @@ export class TaskCommentService extends AbstractService<TaskComment, Record<stri
     private readonly eventEmitter: EventEmitter2,
     @Inject(TASK_COMMENT_DESCRIPTOR)
     protected readonly descriptor: EntityDescriptor<TaskComment, Record<string, RelationshipDef>>,
+    private readonly rbac: RbacPermissionService,
   ) {
     super(jsonApiService, taskCommentRepository, clsService, descriptor.model);
   }
 
   async findByTask(params: { taskId: string; query: any; fetchAll?: boolean }): Promise<JsonApiListDocument> {
+    await this.assertMayReadTasks();
     await this.requireVisibleTask(params.taskId);
     const paginator: JsonApiPaginator = new JsonApiPaginator(params.query);
     const rows = await this.taskCommentRepository.findByTask({
@@ -66,6 +70,7 @@ export class TaskCommentService extends AbstractService<TaskComment, Record<stri
   }
 
   async createFromDTO(params: { data: JsonApiDTOData }): Promise<JsonApiSingleDocument> {
+    await this.assertMayReadTasks();
     const relationship = params.data.relationships?.task?.data;
     const taskId = Array.isArray(relationship) ? undefined : relationship?.id;
     const task = await this.requireVisibleTask(taskId);
@@ -96,6 +101,7 @@ export class TaskCommentService extends AbstractService<TaskComment, Record<stri
   }
 
   async delete(params: { id: string }): Promise<void> {
+    await this.assertMayReadTasks();
     const { comment, task } = await this.requireOwnComment(params.id);
     await this.taskCommentRepository.delete({ id: comment.id });
     this.emit(TodosEvent.CommentDeleted, { comment, taskId: task.id, changes: [] });
@@ -108,6 +114,7 @@ export class TaskCommentService extends AbstractService<TaskComment, Record<stri
    * create/put/patch/addToRelationshipFromDTO read their result back through this.findById.
    */
   async findById(params: { id: string }): Promise<JsonApiSingleDocument> {
+    await this.assertMayReadTasks();
     const comment = await this.requireComment(params.id);
     await this.requireVisibleTask(comment.task?.id);
     return this.jsonApiService.buildSingle(this.descriptor.model, comment);
@@ -141,6 +148,7 @@ export class TaskCommentService extends AbstractService<TaskComment, Record<stri
   }
 
   private async updateContent(data: JsonApiDTOData): Promise<JsonApiSingleDocument> {
+    await this.assertMayReadTasks();
     const { comment, task } = await this.requireOwnComment(data.id);
     // The task link is immutable: it may be sent (PUT must send it) only with the comment's own task.
     const sent = data.relationships?.task?.data;
@@ -155,6 +163,19 @@ export class TaskCommentService extends AbstractService<TaskComment, Record<stri
       changes: comment.content === updated.content ? [] : ["content"],
     });
     return this.jsonApiService.buildSingle(this.descriptor.model, updated);
+  }
+
+  /**
+   * 403 unless the caller holds Read on Task. The comment routes are gated on the TaskComment module
+   * only, so without this a user with no access to tasks could reach their comments. An automated job
+   * has no permissions to ask for; without a user the repository's read rule already refuses.
+   */
+  private async assertMayReadTasks(): Promise<void> {
+    if (this.clsService.get("isAutomatedJob")) return;
+    const userId = this.clsService.get<string | undefined>("userId");
+    if (!userId) return;
+    if (!(await this.rbac.can({ userId, moduleId: TODOS_MODULE_IDS.Task, action: "read" })))
+      throw new ForbiddenException("Reading tasks is not allowed");
   }
 
   private async requireVisibleTask(taskId: string | undefined): Promise<Task> {

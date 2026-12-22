@@ -5,6 +5,7 @@ import {
   type UserInterface,
 } from "@carlonicora/nextjs-jsonapi/core";
 import { TodosModules } from "../../todos.modules";
+import { parseRichText } from "../../utils/parseRichText";
 import type { TaskCommentInput, TaskCommentInterface } from "./TaskCommentInterface";
 
 export class TaskComment extends AbstractApiData implements TaskCommentInterface {
@@ -23,7 +24,7 @@ export class TaskComment extends AbstractApiData implements TaskCommentInterface
     super.rehydrate(data);
 
     const attributes = data.jsonApi.attributes ?? {};
-    this._content = attributes.content ? JSON.parse(attributes.content) : undefined;
+    this._content = parseRichText(attributes.content);
 
     this._owner = this._readIncluded(data, "owner", Modules.User) as UserInterface | undefined;
 

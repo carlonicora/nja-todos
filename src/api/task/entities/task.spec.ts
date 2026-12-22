@@ -6,10 +6,20 @@ import {
   ownerMeta,
 } from "@carlonicora/nestjs-neo4jsonapi";
 import { buildTaskDescriptor } from "./task";
-import type { TodosModuleConfig } from "../../config/todos.config";
+import type { TodosModuleConfig, TodosRelationshipConfig } from "../../config/todos.config";
+import { TODOS_MODULE_IDS } from "../../../shared/todos.module.ids";
 
 const projectMeta = { type: "projects", endpoint: "projects", nodeName: "project", labelName: "Project" };
 const tagMeta = { type: "tags", endpoint: "tags", nodeName: "tag", labelName: "Tag" };
+const orderMeta = { type: "orders", endpoint: "orders", nodeName: "order", labelName: "Order" };
+const orders: TodosRelationshipConfig = {
+  key: "orders",
+  model: orderMeta,
+  relationship: "RELATES_TO",
+  direction: "out",
+  cardinality: "many",
+  access: "record",
+};
 const base: TodosModuleConfig = { relationships: [], taskPath: () => "/x" };
 
 describe("buildTaskDescriptor", () => {
@@ -150,5 +160,83 @@ describe("buildTaskDescriptor", () => {
     entityDescriptorRegistry.unregister("tasks");
     entityTenancyRegistry.unregister("Task");
     expect(buildTaskDescriptor({ ...base, catalogue: { task: "T", comment: "C" } }).description).toBe("T");
+  });
+
+  it('refuses access "record" on a "one" link', () => {
+    expect(() => buildTaskDescriptor({ ...base, relationships: [{ ...orders, cardinality: "one" }] })).toThrow(
+      /access "record" needs cardinality "many"/,
+    );
+  });
+
+  it('refuses access "record" on an immutable link', () => {
+    expect(() => buildTaskDescriptor({ ...base, relationships: [{ ...orders, immutable: true }] })).toThrow(
+      /access "record" cannot be immutable/,
+    );
+  });
+
+  it("restricts content to the Task module", () => {
+    expect(buildTaskDescriptor(base).fields.content.restrictedTo).toBe(TODOS_MODULE_IDS.Task);
+  });
+
+  it("refuses grantOnly without access", () => {
+    expect(() =>
+      buildTaskDescriptor({ ...base, relationships: [{ ...orders, access: undefined, grantOnly: true }] }),
+    ).toThrow(/grantOnly needs access/);
+  });
+
+  it("refuses grantOnly with required, immutable, readOnly or dtoKey", () => {
+    for (const extra of [{ required: true }, { immutable: true }, { readOnly: true }, { dtoKey: "orderList" }]) {
+      const entry: TodosRelationshipConfig = { ...orders, access: "company", grantOnly: true, ...extra };
+      expect(() => buildTaskDescriptor({ ...base, relationships: [entry] })).toThrow(
+        new RegExp(`grantOnly cannot be combined with ${Object.keys(extra)[0]}`),
+      );
+    }
+  });
+
+  it("leaves a grantOnly link out of the descriptor's relationships", () => {
+    const { relationships } = buildTaskDescriptor({
+      ...base,
+      relationships: [orders, { ...orders, key: "entries", direction: "in", grantOnly: true }],
+    });
+    expect(Object.keys(relationships)).toEqual(["owner", "assignee", "orders"]);
+  });
+
+  it('reads "many" links as lists', () => {
+    const { relationships } = buildTaskDescriptor({
+      ...base,
+      relationships: [
+        orders,
+        { key: "project", model: projectMeta, relationship: "PART_OF", direction: "out", cardinality: "one" },
+      ],
+    });
+    expect(relationships.orders.readAs).toBe("list");
+    expect(relationships.project.readAs).toBeUndefined();
+  });
+
+  it("summarises and searches by name when the catalogue is set", () => {
+    const { chat } = buildTaskDescriptor({ ...base, catalogue: { task: "T", comment: "C" } });
+    expect(chat.summary({ id: "x" })).toBe("x");
+    expect(chat.summary({ id: "x", name: "A" })).toBe("A");
+    expect(chat.textSearchFields).toEqual(["name"]);
+  });
+
+  it("has no chat block without a catalogue", () => {
+    expect(buildTaskDescriptor(base).chat).toBeUndefined();
+  });
+
+  it("reports hiddenLinks from the record column, false when the column is absent", () => {
+    const { hiddenLinks } = buildTaskDescriptor(base).computed;
+    const compute = (columns: Record<string, unknown>) =>
+      hiddenLinks.compute({
+        data: {},
+        record: { has: (key: string) => key in columns, get: (key: string) => columns[key] },
+        entityFactory: undefined,
+        name: "task",
+      });
+    expect(hiddenLinks.meta).toBe(true);
+    expect(compute({ task_hiddenLinks: true })).toBe(true);
+    expect(compute({ task_hiddenLinks: false })).toBe(false);
+    expect(compute({ task_hiddenLinks: null })).toBe(false);
+    expect(compute({})).toBe(false);
   });
 });

@@ -95,6 +95,22 @@ describe("Task", () => {
       expect(task.relatedMany("campaign")).toEqual([]);
     });
 
+    it("rehydrates a plain-text note", () => {
+      const task = rehydrate({ name: "x", content: 'Chiamare "Rossi"' });
+      expect(task.content).toEqual([
+        { type: "paragraph", content: [{ type: "text", text: 'Chiamare "Rossi"', styles: {} }] },
+      ]);
+    });
+
+    it("reads hasHiddenLinks from meta, false when absent", () => {
+      const withMeta = (meta?: Record<string, unknown>) =>
+        new Task().rehydrate({ jsonApi: { type: "tasks", id: "t1", attributes: {}, meta }, included: [] } as any);
+      expect(withMeta({ hiddenLinks: true }).hasHiddenLinks).toBe(true);
+      expect(withMeta({ hiddenLinks: false }).hasHiddenLinks).toBe(false);
+      expect(withMeta({}).hasHiddenLinks).toBe(false);
+      expect(withMeta().hasHiddenLinks).toBe(false);
+    });
+
     it("createJsonApi sends only the attributes it is given", () => {
       const json = new Task().createJsonApi({ id: "t1", name: "Call" });
       expect(json.data.type).toBe("tasks");

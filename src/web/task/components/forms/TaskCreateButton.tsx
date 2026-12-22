@@ -10,7 +10,7 @@ import { TodosModules } from "../../../todos.modules";
 import { useTaskContext } from "../../contexts/TaskContext";
 
 /** Opens the editor on a new task; the provider's scope prefills its link. Hidden when a required `one`
- *  link can be neither prefilled by the scope nor picked with a selector the app injected: the editor
+ *  link can be neither prefilled by the scope nor picked with a picker or selector the app injected: the editor
  *  could never create that task. */
 export function TaskCreateButton() {
   const t = useTranslations();
@@ -19,9 +19,11 @@ export function TaskCreateButton() {
 
   if (!hasPermissionToModule({ module: TodosModules.Task, action: Action.Create })) return null;
 
-  const selectors = getTodosUiConfig().selectors ?? {};
+  // One picker for every link can pick any of them.
+  const { linkPicker, selectors = {} } = getTodosUiConfig();
   const unpickable = getTodosConfig().relationships.some(
     (relationship) =>
+      !linkPicker &&
       relationship.required &&
       relationship.cardinality === "one" &&
       !relationship.readOnly &&

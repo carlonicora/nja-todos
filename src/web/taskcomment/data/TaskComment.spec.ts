@@ -45,6 +45,14 @@ describe("TaskComment", () => {
     expect(comment.owner!.id).toBe("u1");
   });
 
+  it("rehydrates a plain-text note", () => {
+    const comment = new TaskComment().rehydrate({
+      jsonApi: { type: "taskcomments", id: "k1", attributes: { content: "123" }, relationships: {} },
+      included: [],
+    } as any);
+    expect(comment.content).toEqual([{ type: "paragraph", content: [{ type: "text", text: "123", styles: {} }] }]);
+  });
+
   it("a comment without author has owner undefined", () => {
     const comment = new TaskComment().rehydrate({
       jsonApi: { type: "taskcomments", id: "k1", attributes: { content: "[]" }, relationships: {} },

@@ -1,6 +1,8 @@
 import "reflect-metadata";
 import { BadRequestException } from "@nestjs/common";
 import {
+  defineEntity,
+  type Entity,
   entityDescriptorRegistry,
   entityTenancyRegistry,
   type Neo4jService,
@@ -17,6 +19,8 @@ const sourceMeta = { type: "sources", endpoint: "sources", nodeName: "source", l
 const tagMeta = { type: "tags", endpoint: "tags", nodeName: "tag", labelName: "Tag" };
 const teamMeta = { type: "teams", endpoint: "teams", nodeName: "team", labelName: "Team" };
 const parentMeta = { type: "parents", endpoint: "parents", nodeName: "parent", labelName: "Parent" };
+
+const orderMeta = { type: "orders", endpoint: "orders", nodeName: "order", labelName: "Order" };
 
 const project: TodosRelationshipConfig = {
   key: "project",
@@ -43,15 +47,35 @@ const tags: TodosRelationshipConfig = {
   cardinality: "many",
 };
 
+const order: TodosRelationshipConfig = {
+  key: "order",
+  model: orderMeta,
+  relationship: "RELATES_TO",
+  direction: "out",
+  cardinality: "many",
+  access: "record",
+};
+const timeEntry: TodosRelationshipConfig = {
+  key: "timeEntry",
+  model: { type: "time-entries", endpoint: "time-entries", nodeName: "timeentry", labelName: "TimeEntry" },
+  relationship: "FOR_TASK",
+  direction: "in",
+  cardinality: "many",
+  access: "record",
+  grantOnly: true,
+};
+
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
 describe("TaskRepository", () => {
-  let neo4j: Mocked<Pick<Neo4jService, "initQuery" | "readOne" | "readMany" | "writeOne" | "validateRelatedNodes">> & {
+  let neo4j: Mocked<
+    Pick<Neo4jService, "initQuery" | "readOne" | "readMany" | "readScalars" | "writeOne" | "validateRelatedNodes">
+  > & {
     bindsRequestContext: true;
   };
   let clsValues: Record<string, unknown>;
   let cls: Mocked<Pick<ClsService, "get">>;
-  let security: Mocked<Pick<SecurityService, "userHasAccess" | "recordAccess" | "recordAccessApplies">>;
+  let security: Mocked<Pick<SecurityService, "userHasAccess" | "recordAccess" | "recordAccessApplies" | "runAsSystem">>;
 
   const build = (relationships: TodosRelationshipConfig[]) => {
     const config: TodosModuleConfig = { relationships, taskPath: () => "/x" };
@@ -66,6 +90,7 @@ describe("TaskRepository", () => {
       initQuery: vi.fn(() => ({ query: "", queryParams: { companyId: "c1", currentUserId: "u1" } }) as any),
       readOne: vi.fn() as any,
       readMany: vi.fn().mockResolvedValue([]),
+      readScalars: vi.fn().mockResolvedValue([]) as any,
       writeOne: vi.fn() as any,
       validateRelatedNodes: vi.fn().mockResolvedValue(undefined),
     };
@@ -75,12 +100,16 @@ describe("TaskRepository", () => {
       userHasAccess: vi.fn(({ validator }) => (cls.get("isAutomatedJob") ? "" : validator())),
       recordAccess: vi.fn(({ label }) => `/*rbac:${label}*/ true`),
       recordAccessApplies: vi.fn(() => false),
+      runAsSystem: vi.fn((fn) => fn()) as any,
     };
   });
 
   afterEach(() => {
-    for (const label of ["Task", "Project", "Source", "Tag", "Team", "Parent"]) entityTenancyRegistry.unregister(label);
+    for (const label of ["Task", "Project", "Source", "Tag", "Team", "Parent", "Order"])
+      entityTenancyRegistry.unregister(label);
     entityDescriptorRegistry.unregister("tasks");
+    entityDescriptorRegistry.unregister("orders");
+    entityDescriptorRegistry.unregister("order-views");
   });
 
   const lastRead = () => (neo4j.readMany.mock.calls.at(-1)![0] as any).query as string;
@@ -138,6 +167,21 @@ describe("TaskRepository", () => {
       ]);
       await repo.findByLinked({ key: "parent", relatedId: "p1" });
       expect(lastRead()).toContain("(task)<-[:HAS_TASK]-(:Parent {id: $relatedId})");
+    });
+
+    it.each([
+      ["out", "(task)-[:RELATES_TO]->(linked:Order {id: $relatedId})"],
+      ["in", "(task)<-[:RELATES_TO]-(linked:Order {id: $relatedId})"],
+    ] as const)("lists by a record link (%s) only when the user can read that record", async (direction, hop) => {
+      const { repo } = build([{ ...order, direction }]);
+      await repo.findByLinked({ key: "order", relatedId: "o1" });
+      expect(collapse(lastRead())).toContain(`WHERE EXISTS { MATCH ${hop} WHERE /*rbac:Order*/ true }`);
+      expect(security.recordAccess).toHaveBeenCalledWith({
+        label: "Order",
+        alias: "linked",
+        action: "read",
+        related: true,
+      });
     });
 
     it("refuses an unknown key", async () => {
@@ -458,6 +502,171 @@ describe("TaskRepository", () => {
       neo4j.validateRelatedNodes.mockRejectedValue(new BadRequestException("Related node not found"));
       await expect(call(repo)).rejects.toBeInstanceOf(BadRequestException);
       expect(neo4j.writeOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("record links", () => {
+    const useRule = () => security.recordAccess.mockImplementation(() => "RULE");
+
+    it('filters a "record" list column by the read rule', async () => {
+      useRule();
+      const { repo } = build([order, tags]);
+      await repo.findTask({ taskId: "t1" });
+      const cypher = collapse((neo4j.readOne.mock.calls.at(-1)![0] as any).query);
+      expect(cypher).toContain("[(task)-[:RELATES_TO]->(task_order:Order) WHERE RULE | task_order] AS task_order");
+      expect(cypher).toContain("[(task)-[:TAGGED]->(task_tags:Tag) | task_tags] AS task_tags");
+      expect(security.recordAccess).toHaveBeenCalledWith({
+        label: "Order",
+        alias: "task_order",
+        action: "read",
+        related: true,
+      });
+    });
+
+    it("inserts the rule as text, whatever characters it holds", () => {
+      security.recordAccess.mockImplementation(({ alias }) => `${alias}.a = $currentUserId OR ${alias}.b = '$&'`);
+      const { repo } = build([order]);
+      expect((repo as any).buildReturnStatement()).toContain(
+        "[(task)-[:RELATES_TO]->(task_order:Order) WHERE task_order.a = $currentUserId OR task_order.b = '$&' | task_order] AS task_order",
+      );
+    });
+
+    it("adds task_hiddenLinks only when a record link is configured", () => {
+      useRule();
+      const statement = (relationships: TodosRelationshipConfig[]) =>
+        collapse((build(relationships).repo as any).buildReturnStatement());
+      expect(statement([project, tags])).not.toContain("hiddenLinks");
+      // A link that only grants access never counts as hidden.
+      expect(statement([timeEntry])).not.toContain("hiddenLinks");
+      const cypher = statement([tags, order, timeEntry]);
+      expect(cypher).toMatch(
+        /, \(EXISTS \{ MATCH \(task\)-\[:RELATES_TO\]->\(hidden_0:Order\) WHERE NOT \(RULE\) \}\) AS task_hiddenLinks$/,
+      );
+      expect(cypher).not.toContain("FOR_TASK");
+    });
+
+    it("joins the hidden checks of several record links with OR", () => {
+      useRule();
+      const quote = { ...order, key: "tag", model: tagMeta, direction: "in" as const };
+      expect(collapse((build([order, quote]).repo as any).buildReturnStatement())).toContain(
+        "(EXISTS { MATCH (task)-[:RELATES_TO]->(hidden_0:Order) WHERE NOT (RULE) } OR EXISTS { MATCH (task)<-[:RELATES_TO]-(hidden_1:Tag) WHERE NOT (RULE) }) AS task_hiddenLinks",
+      );
+    });
+
+    it("reads the stored task without any read rule", async () => {
+      let system = false;
+      security.runAsSystem.mockImplementation(async (fn) => {
+        system = true;
+        try {
+          return await fn();
+        } finally {
+          system = false;
+        }
+      });
+      security.recordAccess.mockImplementation(() => (system ? "true" : "RULE"));
+      neo4j.readOne.mockImplementation(async () => (system ? ({ id: "t1" } as any) : null));
+      const { repo } = build([order]);
+      await expect(repo.findStoredTask({ taskId: "t1" })).resolves.toEqual({ id: "t1" });
+      expect(security.runAsSystem).toHaveBeenCalledTimes(1);
+      expect(security.userHasAccess).not.toHaveBeenCalled();
+      const call = neo4j.readOne.mock.calls.at(-1)![0] as any;
+      expect(call.query).not.toContain("RULE");
+      expect(call.query).not.toContain("(currentUser)");
+      expect(call.query).toContain("$companyId IS NULL");
+      expect(call.queryParams.searchValue).toBe("t1");
+    });
+
+    it("finds the readable ids of a link inside the company", async () => {
+      useRule();
+      // Another view of the label, registered first: the owner still answers.
+      defineEntity<Entity & { name: string }>()({
+        ...orderMeta,
+        type: "order-views",
+        isCompanyScoped: false,
+        isProjection: true,
+        fields: { name: { type: "string" } },
+        relationships: {},
+      });
+      const orderDescriptor = defineEntity<Entity & { name: string }>()({
+        ...orderMeta,
+        fields: { name: { type: "string" } },
+        relationships: {},
+      });
+      neo4j.readScalars.mockImplementation(async ({ map }: any) => [map({ id: "o1" })]);
+      const { repo } = build([order]);
+      await expect(repo.findReadableLinkedIds({ key: "order", ids: ["o1", "o2"] })).resolves.toEqual(["o1"]);
+      expect(neo4j.initQuery).toHaveBeenLastCalledWith({ serialiser: orderDescriptor.model });
+      const call = neo4j.readScalars.mock.calls.at(-1)![0];
+      const cypher = collapse(call.query);
+      expect(cypher).toContain("MATCH (n:Order) WHERE ($companyId IS NULL OR EXISTS {");
+      expect(cypher).toContain("AND RULE WITH n, company, currentUser WHERE n.id IN $ids RETURN n.id AS id");
+      expect(call.queryParams).toMatchObject({ companyId: "c1", ids: ["o1", "o2"] });
+      expect(security.recordAccess).toHaveBeenLastCalledWith({
+        label: "Order",
+        alias: "n",
+        action: "read",
+        related: true,
+      });
+    });
+
+    it("refuses to read a record link whose list column has no place for the rule", () => {
+      const { repo } = build([order]);
+      const base = Object.getPrototypeOf(TaskRepository.prototype);
+      vi.spyOn(base, "buildListColumns").mockReturnValue(["[(task)-[:RELATES_TO]->(o:Order)|o] AS task_order"]);
+      expect(() => (repo as any).buildReturnStatement()).toThrow(/cannot apply the read rule to "order"/);
+      vi.restoreAllMocks();
+    });
+
+    it("returns the ids unchanged for a link without a record rule, and refuses an unknown one", async () => {
+      const { repo } = build([tags, order, timeEntry]);
+      await expect(repo.findReadableLinkedIds({ key: "tags", ids: ["g1"] })).resolves.toEqual(["g1"]);
+      await expect(repo.findReadableLinkedIds({ key: "nope", ids: ["x"] })).rejects.toThrow(/unknown/);
+      await expect(repo.findReadableLinkedIds({ key: "timeEntry", ids: ["x"] })).rejects.toThrow(/unknown/);
+      // No descriptor registered for the label: nothing can answer, so nothing is assumed readable.
+      await expect(repo.findReadableLinkedIds({ key: "order", ids: ["o1"] })).rejects.toThrow(/Order/);
+      expect(neo4j.readScalars).not.toHaveBeenCalled();
+    });
+
+    it("isVisible also asks for Read on Task itself", async () => {
+      security.recordAccess.mockImplementation(({ related }) => (related ? "RELATED" : "OWN"));
+      neo4j.readScalars.mockImplementationOnce(async ({ map }: any) => [map({ id: "t1" })]);
+      const { repo } = build([order]);
+      await expect(repo.isVisible({ taskId: "t1" })).resolves.toBe(true);
+      await expect(repo.isVisible({ taskId: "t2" })).resolves.toBe(false);
+      expect(security.recordAccess).toHaveBeenCalledWith({
+        label: "Task",
+        alias: "task",
+        action: "read",
+        related: true,
+      });
+      const call = neo4j.readScalars.mock.calls[0][0];
+      const cypher = collapse(call.query);
+      expect(cypher).toContain("WHERE EXISTS { MATCH (task)-[:CREATED_BY]->(currentUser) }");
+      expect(cypher).toMatch(/WITH task, company, currentUser WHERE RELATED RETURN task\.id AS id$/);
+      expect(call.queryParams.searchValue).toBe("t1");
+    });
+
+    it("does not hand record links to the library's own link check", () => {
+      const { repo } = build([order, tags]);
+      const params = { id: "t1", assignee: "u2", order: ["o1"], tags: ["g1"] };
+      const labels = (mode: string, relationship?: string) =>
+        (repo as any).relatedIdsFor(params, mode, relationship).map((entry: { label: string }) => entry.label);
+      for (const mode of ["create", "put", "patch"]) {
+        expect(labels(mode)).toEqual(["User", "Tag"]);
+      }
+      expect(labels("add", "order")).toEqual(["Order"]);
+      expect(params.order).toEqual(["o1"]);
+    });
+
+    it("treats a link that only grants access as no link", async () => {
+      const { repo } = build([order, timeEntry]);
+      vi.spyOn(repo, "patch").mockResolvedValue(undefined);
+      await expect(repo.replaceLinks({ taskId: "t1", links: { timeEntry: ["e1"] } })).rejects.toThrow(/grantOnly/);
+      await expect(repo.findByLinked({ key: "timeEntry", relatedId: "e1" })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await repo.findFiltered({});
+      expect(collapse(lastRead())).toContain("(task)<-[:FOR_TASK]-(task_access_1:TimeEntry)");
     });
   });
 });

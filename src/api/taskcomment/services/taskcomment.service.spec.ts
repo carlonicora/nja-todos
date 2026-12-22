@@ -1,11 +1,17 @@
 import "reflect-metadata";
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
-import { entityDescriptorRegistry, entityTenancyRegistry, type JsonApiService } from "@carlonicora/nestjs-neo4jsonapi";
+import {
+  entityDescriptorRegistry,
+  entityTenancyRegistry,
+  type JsonApiService,
+  type RbacPermissionService,
+} from "@carlonicora/nestjs-neo4jsonapi";
 import type { EventEmitter2 } from "@nestjs/event-emitter";
 import type { Queue } from "bullmq";
 import type { ClsService } from "nestjs-cls";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
 import { TodosEvent } from "../../../shared/todos.events";
+import { TODOS_MODULE_IDS } from "../../../shared/todos.module.ids";
 import type { TodosModuleConfig } from "../../config/todos.config";
 import type { TaskRepository } from "../../task/repositories/task.repository";
 import { buildTaskCommentDescriptor } from "../entities/taskcomment";
@@ -20,6 +26,7 @@ describe("TaskCommentService", () => {
   let queue: Mocked<Pick<Queue, "add">>;
   let emitter: Mocked<Pick<EventEmitter2, "emit">>;
   let cls: Mocked<Pick<ClsService, "get">>;
+  let rbac: Mocked<Pick<RbacPermissionService, "can">>;
   let service: TaskCommentService;
   let comment: any;
 
@@ -58,6 +65,7 @@ describe("TaskCommentService", () => {
     emitter = { emit: vi.fn() };
     const values: Record<string, unknown> = { userId: "actor", companyId: "c1" };
     cls = { get: vi.fn((key: string) => values[key]) as any };
+    rbac = { can: vi.fn().mockResolvedValue(true) };
     service = new TaskCommentService(
       jsonApi as any,
       repo as any,
@@ -66,6 +74,7 @@ describe("TaskCommentService", () => {
       cls as any,
       emitter as any,
       descriptor,
+      rbac as any,
     );
   });
 
@@ -237,6 +246,44 @@ describe("TaskCommentService", () => {
     expect(repo.delete).not.toHaveBeenCalled();
     expect(repo.findByTask).not.toHaveBeenCalled();
     expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  describe("Read on Task", () => {
+    const calls: Record<string, () => Promise<unknown>> = {
+      list: () => service.findByTask({ taskId: "t1", query: {} }),
+      create: () => service.createFromDTO({ data: postData() }),
+      update: () => service.putFromDTO({ data: putData() }),
+      patch: () => service.patchFromDTO({ data: putData() }),
+      delete: () => service.delete({ id: "k1" }),
+      findById: () => service.findById({ id: "k1" }),
+    };
+
+    it.each(["list", "create", "update", "patch", "delete", "findById"])(
+      "%s: forbidden without Read on Task",
+      async (name) => {
+        rbac.can.mockResolvedValue(false);
+        await expect(calls[name]()).rejects.toBeInstanceOf(ForbiddenException);
+        expect(rbac.can).toHaveBeenCalledWith({ userId: "actor", moduleId: TODOS_MODULE_IDS.Task, action: "read" });
+        expect(repo.findComment).not.toHaveBeenCalled();
+        expect(taskRepo.findTask).not.toHaveBeenCalled();
+      },
+    );
+
+    it("answers not found for a task the user is not admitted to", async () => {
+      taskRepo.findTask.mockResolvedValue(null);
+      await expect(service.findByTask({ taskId: "t1", query: {} })).rejects.toBeInstanceOf(NotFoundException);
+      expect(rbac.can).toHaveBeenCalled();
+      expect(repo.findByTask).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["an automated job", { userId: "actor", companyId: "c1", isAutomatedJob: true }],
+      ["a call without a user", { companyId: "c1" }],
+    ])("does not ask for %s", async (_name, values: Record<string, unknown>) => {
+      cls.get.mockImplementation(((key: string) => values[key]) as any);
+      await service.findByTask({ taskId: "t1", query: {} });
+      expect(rbac.can).not.toHaveBeenCalled();
+    });
   });
 
   describe("inherited reads obey the task read rule", () => {

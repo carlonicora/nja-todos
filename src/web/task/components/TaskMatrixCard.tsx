@@ -6,11 +6,11 @@ import { useCurrentUserContext, useDateFormatter, useMountedNow } from "@carloni
 import { Action, cn } from "@carlonicora/nextjs-jsonapi/core";
 import { CalendarIcon, CircleCheckIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { getTodosConfig, TaskScope } from "../../config/todos.config";
+import { getLinkedLabel, getTodosConfig, TaskScope } from "../../config/todos.config";
 import { TodosModules } from "../../todos.modules";
 import { isTaskGoneError } from "../../utils/isNotFoundError";
 import { useTaskContext } from "../contexts/TaskContext";
-import { TaskInterface, TaskLinkedEntity } from "../data/TaskInterface";
+import { TaskInterface } from "../data/TaskInterface";
 import { TaskService } from "../data/TaskService";
 import { dueDateAsLocal } from "../utils/dueDate";
 import { isTaskOverdue } from "../utils/isTaskOverdue";
@@ -52,7 +52,9 @@ export function TaskMatrixCard({ task, dataRetriever, scope }: TaskMatrixCardPro
   const toggleCompleted = async () => {
     try {
       const updatedTask = await TaskService.toggleComplete({ taskId: task.id, completed: !task.completed });
-      dataRetriever?.setRefreshedElement(updatedTask);
+      if (updatedTask) dataRetriever?.setRefreshedElement(updatedTask);
+      // Saved, and the user can no longer see the task.
+      else await dataRetriever?.refresh();
     } catch (error) {
       errorToast({ title: t("task.errors.save"), error });
       if (isTaskGoneError(error)) await dataRetriever?.refresh();
@@ -63,7 +65,11 @@ export function TaskMatrixCard({ task, dataRetriever, scope }: TaskMatrixCardPro
 
   const links = getTodosConfig()
     .relationships.filter((r) => r.key !== scope?.key)
-    .flatMap((r) => task.relatedMany<TaskLinkedEntity>(r.key).map((entity) => ({ entity, module: r.module() })));
+    .flatMap((r) =>
+      task
+        .relatedMany(r.key)
+        .map((entity) => ({ id: entity.id, label: getLinkedLabel(r, entity), module: r.module() })),
+    );
 
   return (
     <div
@@ -94,22 +100,22 @@ export function TaskMatrixCard({ task, dataRetriever, scope }: TaskMatrixCardPro
       </div>
       {links.length > 0 && (
         <div className="ms-6 flex flex-wrap items-center gap-1">
-          {links.map(({ entity, module }) => {
+          {links.map(({ id, label, module }) => {
             const badge = (
               <Badge variant="secondary" className="max-w-[140px] truncate">
-                {entity.name}
+                {label}
               </Badge>
             );
             return module.pageUrl ? (
               <Link
-                key={`${module.name}-${entity.id}`}
-                href={generateUrl({ page: module, id: entity.id })}
+                key={`${module.name}-${id}`}
+                href={generateUrl({ page: module, id })}
                 onClick={(e: { stopPropagation: () => void }) => e.stopPropagation()}
               >
                 {badge}
               </Link>
             ) : (
-              <span key={`${module.name}-${entity.id}`}>{badge}</span>
+              <span key={`${module.name}-${id}`}>{badge}</span>
             );
           })}
         </div>

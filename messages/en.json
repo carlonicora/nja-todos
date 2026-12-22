@@ -55,7 +55,8 @@
         "label": "Links"
       },
       "related": {
-        "required": "This link is required"
+        "required": "This link is required",
+        "hidden": "This task also has links you cannot see."
       },
       "created_at": {
         "label": "Created"

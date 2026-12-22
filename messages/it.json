@@ -55,7 +55,8 @@
         "label": "Relazioni"
       },
       "related": {
-        "required": "Questo collegamento è obbligatorio"
+        "required": "Questo collegamento è obbligatorio",
+        "hidden": "Questo task è collegato anche a elementi che non puoi vedere."
       },
       "created_at": {
         "label": "Creato"

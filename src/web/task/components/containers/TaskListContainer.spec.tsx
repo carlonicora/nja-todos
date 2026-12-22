@@ -9,7 +9,12 @@ const mocks = vi.hoisted(() => ({ canRead: true }));
 // The list and the board have their own specs; here they only show which one is mounted.
 vi.mock("../lists/TasksList", () => ({
   TasksList: (p: any) => (
-    <div data-testid="tasks-list" data-type={p.type ?? ""} data-scope={p.scope?.id ?? ""}>
+    <div
+      data-testid="tasks-list"
+      data-type={p.type ?? ""}
+      data-scope={p.scope?.id ?? ""}
+      data-full-width={String(!!p.fullWidth)}
+    >
       {p.headerControl}
     </div>
   ),
@@ -20,7 +25,7 @@ vi.mock("../EisenhowerMatrixBoard", () => ({
 
 vi.mock("@carlonicora/nextjs-jsonapi/components", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@carlonicora/nextjs-jsonapi/components")>();
-  return { ...actual, RoundPageContainer: ({ children }: any) => <>{children}</> };
+  return { ...actual, RoundPageContainer: ({ children, testId }: any) => <div data-testid={testId}>{children}</div> };
 });
 
 vi.mock(
@@ -89,6 +94,34 @@ describe("TaskListContainer", () => {
     fireEvent.click(screen.getByTestId("task-view-created"));
 
     expect(screen.getByTestId("tasks-list").getAttribute("data-type")).toBe("created");
+  });
+
+  it("embedded: renders no page container and switches the view with ?tasksView=, leaving ?tab= alone", () => {
+    window.history.replaceState(null, "", "/orders/o1?tab=matrix&section=tasks");
+
+    render(<TaskListContainer scope={{ key: "order", id: "o1" }} embedded />);
+
+    // The page's own ?tab= does not choose the view.
+    expect(screen.getByTestId("task-list-embedded")).toContainElement(screen.getByTestId("tasks-list"));
+    expect(screen.queryByTestId("page-task-list")).not.toBeInTheDocument();
+    expect(screen.getByTestId("tasks-list").getAttribute("data-full-width")).toBe("false");
+
+    fireEvent.click(screen.getByTestId("task-view-matrix"));
+
+    expect(screen.getByTestId("matrix")).toBeInTheDocument();
+    expect(window.location.search).toBe("?tab=matrix&section=tasks&tasksView=matrix");
+
+    fireEvent.click(screen.getByTestId("task-view-list"));
+
+    expect(window.location.search).toBe("?tab=matrix&section=tasks&tasksView=list");
+  });
+
+  it("embedded: ?tasksView=matrix opens the board", () => {
+    window.history.replaceState(null, "", "/orders/o1?section=tasks&tasksView=matrix");
+
+    render(<TaskListContainer scope={{ key: "order", id: "o1" }} embedded />);
+
+    expect(screen.getByTestId("matrix")).toBeInTheDocument();
   });
 
   it("without read permission nothing renders", () => {

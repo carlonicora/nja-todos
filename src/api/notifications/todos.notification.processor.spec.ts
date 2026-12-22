@@ -32,7 +32,7 @@ describe("TodosNotificationProcessor", () => {
   let cls: Mocked<Pick<ClsService, "run" | "set">>;
   let config: Mocked<Pick<ConfigService, "get">>;
   let i18n: Mocked<Pick<I18nService, "t">>;
-  let taskService: Mocked<Pick<TaskService, "findTaskEntity">>;
+  let taskService: Mocked<Pick<TaskService, "findTaskEntity" | "isTaskVisibleTo">>;
   let taskCommentService: Mocked<Pick<TaskCommentService, "findByTask">>;
   let userService: Mocked<Pick<UserService, "findRecordByUserId">>;
   let notificationServices: Mocked<Pick<NotificationServices, "createIdempotentOrThrow" | "findByIdForUser">>;
@@ -76,7 +76,8 @@ describe("TodosNotificationProcessor", () => {
         order.push("findTask");
         return task;
       }),
-    } as unknown as Mocked<Pick<TaskService, "findTaskEntity">>;
+      isTaskVisibleTo: vi.fn(async () => true),
+    } as unknown as Mocked<Pick<TaskService, "findTaskEntity" | "isTaskVisibleTo">>;
     // The service answers a JSON:API list document; the author is the `owner` relationship.
     taskCommentService = {
       findByTask: vi.fn(async () => ({
@@ -325,6 +326,44 @@ describe("TodosNotificationProcessor", () => {
     ]);
     expect(webSocketService.sendMessageToUser).toHaveBeenCalledTimes(2);
     expect(emailService.sendEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["task_assigned", "task_completed", "task_commented_on"])(
+    "%s: skips a recipient who cannot see the task",
+    async (name) => {
+      taskService.isTaskVisibleTo.mockResolvedValue(false);
+      await processor.process({
+        name,
+        id: `${name}-v1`,
+        data: { taskId: "t1", actorId: "owner", companyId: "c1", recipientId: "a1" },
+      } as any);
+
+      expect(taskService.isTaskVisibleTo).toHaveBeenCalledWith({ taskId: "t1", userId: "a1" });
+      expect(notificationServices.createIdempotentOrThrow).not.toHaveBeenCalled();
+      expect(webSocketService.sendMessageToUser).not.toHaveBeenCalled();
+      expect(pushService.sendNotification).not.toHaveBeenCalled();
+      expect(emailService.sendEmail).not.toHaveBeenCalled();
+    },
+  );
+
+  it("tells the others when one recipient's check fails", async () => {
+    task = { ...task, assignee: { id: "u2" }, owner: { id: "u3" } };
+    comments = [];
+    taskService.isTaskVisibleTo.mockImplementation(async ({ userId }) => {
+      if (userId === "u2") throw new Error("roles not loaded");
+      return true;
+    });
+
+    await processor.process({
+      name: "task_completed",
+      id: "task_completed-v2",
+      data: { taskId: "t1", actorId: "u1", companyId: "c1" },
+    } as any);
+
+    expect(recipientsOf()).toEqual(["u3"]);
+    expect(webSocketService.sendMessageToUser.mock.calls.map(([id]: any[]) => id)).toEqual(["u3"]);
+    expect(emailService.sendEmail.mock.calls.map(([, p]: any[]) => p.to)).toEqual(["u3@x.test"]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 
   it("a failed in-app notification skips that recipient only", async () => {

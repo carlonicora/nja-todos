@@ -69,6 +69,13 @@ describe("TaskCreateButton", () => {
     expect(screen.getByTestId("task-create")).toBeTruthy();
   });
 
+  it("is shown on an unscoped page when the app injected one picker for every link", () => {
+    configureTodos({ relationships: [owner] });
+    configureTodosUi({ linkPicker: Selector });
+    render(<TaskCreateButton />);
+    expect(screen.getByTestId("task-create")).toBeTruthy();
+  });
+
   it("is shown when the page's scope fills the required link", () => {
     configureTodos({ relationships: [owner] });
     mocks.scope = { key: "owner", id: "o1" };

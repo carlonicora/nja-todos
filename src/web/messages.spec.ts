@@ -47,6 +47,7 @@ const REQUIRED_KEYS = [
   "task.fields.description.label",
   "task.fields.relationships.label",
   "task.fields.related.required",
+  "task.fields.related.hidden",
   "task.fields.created_at.label",
   "task.fields.updated_at.label",
   "task.buttons.mark_complete",

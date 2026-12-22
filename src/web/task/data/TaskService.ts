@@ -111,8 +111,9 @@ export class TaskService extends AbstractService {
     });
   }
 
-  static async update(params: TaskInput): Promise<TaskInterface> {
-    return this.callApi<TaskInterface>({
+  // The saves below answer undefined when the saver can no longer see the task.
+  static async update(params: TaskInput): Promise<TaskInterface | undefined> {
+    return this.callApi<TaskInterface | undefined>({
       type: TodosModules.Task,
       method: HttpMethod.PUT,
       endpoint: new EndpointCreator({ endpoint: TodosModules.Task, id: params.id }).generate(),
@@ -121,8 +122,8 @@ export class TaskService extends AbstractService {
     });
   }
 
-  static async patch(params: TaskInput): Promise<TaskInterface> {
-    return this.callApi<TaskInterface>({
+  static async patch(params: TaskInput): Promise<TaskInterface | undefined> {
+    return this.callApi<TaskInterface | undefined>({
       type: TodosModules.Task,
       method: HttpMethod.PATCH,
       endpoint: new EndpointCreator({ endpoint: TodosModules.Task, id: params.id }).generate(),
@@ -134,10 +135,10 @@ export class TaskService extends AbstractService {
   static async patchRelationships(params: {
     id: string;
     related: Record<string, string | string[] | undefined>;
-  }): Promise<TaskInterface> {
+  }): Promise<TaskInterface | undefined> {
     const input: TaskInput = { id: params.id, related: params.related };
 
-    return this.callApi<TaskInterface>({
+    return this.callApi<TaskInterface | undefined>({
       type: TodosModules.Task,
       method: HttpMethod.PATCH,
       endpoint: new EndpointCreator({
@@ -150,10 +151,10 @@ export class TaskService extends AbstractService {
     });
   }
 
-  static async toggleComplete(params: { taskId: string; completed: boolean }): Promise<TaskInterface> {
+  static async toggleComplete(params: { taskId: string; completed: boolean }): Promise<TaskInterface | undefined> {
     const input: TaskInput = { id: params.taskId, completed: params.completed };
 
-    return this.callApi<TaskInterface>({
+    return this.callApi<TaskInterface | undefined>({
       type: TodosModules.Task,
       method: HttpMethod.PATCH,
       endpoint: new EndpointCreator({
@@ -166,8 +167,8 @@ export class TaskService extends AbstractService {
     });
   }
 
-  static async changeAssignee(params: { taskId: string; assigneeId: string }): Promise<TaskInterface> {
-    return this.callApi<TaskInterface>({
+  static async changeAssignee(params: { taskId: string; assigneeId: string }): Promise<TaskInterface | undefined> {
+    return this.callApi<TaskInterface | undefined>({
       type: TodosModules.Task,
       method: HttpMethod.PATCH,
       endpoint: new EndpointCreator({

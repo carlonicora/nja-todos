@@ -44,7 +44,8 @@ export function useTaskDeepLink(params?: { scope?: TaskScope }): void {
 
     TaskService.findOne({ id: taskId })
       .then((task) => {
-        if (!params?.scope || task.related(params.scope.key)?.id === params.scope.id) {
+        const scope = params?.scope;
+        if (!scope || task.relatedMany(scope.key).some((entity) => entity.id === scope.id)) {
           showTask(task);
           return;
         }

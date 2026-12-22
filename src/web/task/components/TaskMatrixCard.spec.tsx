@@ -98,6 +98,35 @@ describe("TaskMatrixCard", () => {
     expect(screen.getByText("Acme")).toBeInTheDocument();
   });
 
+  it("shows a linked record by its configured label", () => {
+    configureTodos({
+      relationships: [{ ...accounts, label: (entity) => `Order ${(entity as unknown as { number: string }).number}` }],
+    });
+    render(
+      <TaskMatrixCard
+        task={makeTask({ relatedMany: (key: string) => (key === "accounts" ? [{ id: "a1", number: "42" }] : []) })}
+      />,
+    );
+
+    expect(screen.getByText("Order 42")).toBeInTheDocument();
+  });
+
+  it("reloads the list when a row or card save returns undefined", async () => {
+    mocks.toggleComplete.mockResolvedValue(undefined);
+    render(
+      <TaskMatrixCard
+        task={makeTask()}
+        dataRetriever={{ setRefreshedElement: mocks.setRefreshed, refresh: mocks.refresh } as never}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("task-matrix-toggle-complete"));
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+    expect(mocks.setRefreshed).not.toHaveBeenCalled();
+    expect(mocks.errorToast).not.toHaveBeenCalled();
+  });
+
   it.each([403, 400])("a toggle answered %i is an ordinary save error: toast, no refresh", async (status) => {
     mocks.toggleComplete.mockRejectedValue({ status });
     render(

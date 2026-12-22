@@ -31,13 +31,13 @@ import { useTranslations } from "next-intl";
 import { ReactNode, useMemo, useState } from "react";
 import { TASK_ENDPOINT } from "../../../shared/todos.endpoints";
 import { TaskPriority } from "../../../shared/task.priority";
-import { getTodosConfig, TaskScope } from "../../config/todos.config";
+import { getLinkedLabel, getTodosConfig, TaskScope } from "../../config/todos.config";
 import { TodosModules } from "../../todos.modules";
-import { isTaskGoneError } from "../../utils/isNotFoundError";
+import { isNotFoundError, isTaskGoneError } from "../../utils/isNotFoundError";
 import { EisenhowerIcon } from "../components/EisenhowerIcon";
 import { useTaskContext } from "../contexts/TaskContext";
 import { TaskFields } from "../data/TaskFields";
-import { TaskInterface, TaskLinkedEntity } from "../data/TaskInterface";
+import { TaskInterface } from "../data/TaskInterface";
 import { TaskService } from "../data/TaskService";
 import { getTaskPrioritiesSelectOptions } from "../lib/task.priority.options";
 import { dueDateAsLocal } from "../utils/dueDate";
@@ -224,11 +224,13 @@ export const useTaskTableStructure: UseTableStructureHook<TaskInterface, TaskFie
   const nameBadges = params.context?.nameBadges as TaskNameBadges | undefined;
 
   // No optimistic update: on failure the row keeps its saved value. A task that is gone
-  // (404) refreshes the list, so the row disappears.
+  // (404) refreshes the list, so the row disappears. So does a save that returns nothing: it succeeded,
+  // and the user can no longer see the task.
   const saveRow = async (call: () => Promise<TaskInterface | undefined>) => {
     try {
       const updated = await call();
       if (updated) params.dataRetriever?.setRefreshedElement(updated);
+      else await params.dataRetriever?.refresh();
     } catch (error) {
       errorToast({ title: t("task.errors.save"), error });
       if (isTaskGoneError(error)) await params.dataRetriever?.refresh();
@@ -258,7 +260,13 @@ export const useTaskTableStructure: UseTableStructureHook<TaskInterface, TaskFie
   const clearAssignee = (task: TaskInterface) =>
     saveRow(async () => {
       await TaskService.clearAssignee({ taskId: task.id });
-      return TaskService.findOne({ id: task.id });
+      try {
+        return await TaskService.findOne({ id: task.id });
+      } catch (error) {
+        // The save succeeded and ended the user's own access to the task.
+        if (isNotFoundError(error)) return undefined;
+        throw error;
+      }
     });
 
   const updateDueDate = (task: TaskInterface, newDueDate?: Date) =>
@@ -382,22 +390,24 @@ export const useTaskTableStructure: UseTableStructureHook<TaskInterface, TaskFie
               const task: TaskInterface = row.original.jsonApiData;
 
               const items = linkRelationships.flatMap((r) =>
-                task.relatedMany<TaskLinkedEntity>(r.key).map((entity) => ({ entity, module: r.module() })),
+                task
+                  .relatedMany(r.key)
+                  .map((entity) => ({ id: entity.id, label: getLinkedLabel(r, entity), module: r.module() })),
               );
 
               if (items.length === 0) return <></>;
 
               return (
                 <div className="flex flex-wrap items-center gap-1">
-                  {items.map(({ entity, module }) => {
+                  {items.map(({ id, label, module }) => {
                     const Icon = module.icon;
                     return (
-                      <Tooltip key={`${module.name}-${entity.id}`}>
+                      <Tooltip key={`${module.name}-${id}`}>
                         <TooltipTrigger
                           render={
                             module.pageUrl ? (
                               <Link
-                                href={generateUrl({ page: module, id: entity.id })}
+                                href={generateUrl({ page: module, id })}
                                 onClick={(e: { stopPropagation: () => void }) => e.stopPropagation()}
                               />
                             ) : (
@@ -407,7 +417,7 @@ export const useTaskTableStructure: UseTableStructureHook<TaskInterface, TaskFie
                         >
                           <Badge variant="secondary" className="inline-flex items-center gap-1 font-normal">
                             {Icon && <Icon className="h-4 w-4" />}
-                            <span className="max-w-[140px] truncate">{entity.name}</span>
+                            <span className="max-w-[140px] truncate">{label}</span>
                           </Badge>
                         </TooltipTrigger>
                         <TooltipContent>{t(`entities.${module.name}`, { count: 1 })}</TooltipContent>
