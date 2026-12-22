@@ -1,3 +1,9 @@
+## [1.3.0](https://github.com/carlonicora/nja-todos/compare/v1.2.1...v1.3.0) (2026-12-22)
+
+### 🚀 Features
+
+* a task can be seen through the records it is linked to: a link with access "record" admits whoever may read the linked record, and a grantOnly link admits readers without being shown on the task; links to records the reader cannot read are left out, kept on every save and announced by meta.hiddenLinks and a line in the editor, a new link to such a record answers 404, and a save that ends the user's own access answers 200 with no data; comments follow their task on every read, task notes go only to users with Read on tasks and are no longer searched, and a notification is sent only to people who can still see the task; TaskService gains isTaskVisible and isTaskVisibleTo; on the web, RecordTasks shows a record's tasks inside its own page, linkPicker replaces the per-type selectors with one component and label names a linked record that has no name; requires @carlonicora/nestjs-neo4jsonapi 8.61.0 and @carlonicora/nextjs-jsonapi 6.64.0 ([e6b188f](https://github.com/carlonicora/nja-todos/commit/e6b188fa917770eb09c8ef474e3ad5567b96f1c1))
+
 ## [1.2.1](https://github.com/carlonicora/nja-todos/compare/v1.2.0...v1.2.1) (2026-12-20)
 
 ### 🚨 Tests
