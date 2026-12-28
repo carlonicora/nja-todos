@@ -30,7 +30,7 @@ export function TaskViewSwitcher({ value, modes, onChange }: TaskViewSwitcherPro
           data-testid={`task-view-${mode}`}
           onClick={() => onChange(mode)}
           className={cn(
-            "rounded-sm px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors",
+            "rounded-sm px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors max-md:min-h-[44px]",
             value === mode ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
           )}
         >

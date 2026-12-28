@@ -80,7 +80,7 @@ function AssigneeCell({
       <UserSearchPopover onSelect={onChange} align="start">
         <div
           data-testid={`task-row-assignee-${task.id}`}
-          className="inline-flex cursor-pointer items-center gap-1"
+          className="inline-flex cursor-pointer items-center gap-1 max-md:min-h-[44px] max-md:min-w-[44px]"
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
           onClick={(e: { stopPropagation: () => void }) => e.stopPropagation()}
@@ -94,7 +94,7 @@ function AssigneeCell({
           )}
           <ChevronDown
             data-testid={`task-row-assignee-chevron-${task.id}`}
-            className={cn("h-3 w-3 transition-opacity", isHovered ? "opacity-100" : "opacity-0")}
+            className={cn("h-3 w-3 transition-opacity", isHovered ? "opacity-100" : "opacity-0", "max-md:opacity-100")}
           />
         </div>
       </UserSearchPopover>
@@ -103,7 +103,7 @@ function AssigneeCell({
           type="button"
           data-testid="task-row-assignee-clear"
           aria-label={t("task.fields.assignee.clear")}
-          className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100"
+          className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 max-md:flex max-md:size-[44px] max-md:items-center max-md:justify-center max-md:opacity-100"
           onClick={(e) => {
             e.stopPropagation();
             onClear();
@@ -125,7 +125,7 @@ function PriorityCell({ task, onChange }: { task: TaskInterface; onChange: (prio
     <DropdownMenu>
       <DropdownMenuTrigger
         data-testid={`task-row-priority-${task.id}`}
-        className="inline-flex cursor-pointer items-center gap-1 px-1"
+        className="inline-flex cursor-pointer items-center gap-1 px-1 max-md:min-h-[44px] max-md:min-w-[44px]"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={(e: { stopPropagation: () => void }) => e.stopPropagation()}
@@ -135,7 +135,9 @@ function PriorityCell({ task, onChange }: { task: TaskInterface; onChange: (prio
         ) : (
           <></>
         )}
-        <ChevronDown className={cn("h-3 w-3 transition-opacity", isHovered ? "opacity-100" : "opacity-0")} />
+        <ChevronDown
+          className={cn("h-3 w-3 transition-opacity", isHovered ? "opacity-100" : "opacity-0", "max-md:opacity-100")}
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" onClick={(e: { stopPropagation: () => void }) => e.stopPropagation()}>
         {task.priority && (
@@ -197,13 +199,15 @@ function DueDateCell({
     >
       <div
         data-testid={`task-row-due-date-${task.id}`}
-        className="inline-flex cursor-pointer items-center gap-1"
+        className="inline-flex cursor-pointer items-center gap-1 max-md:min-h-[44px] max-md:min-w-[44px]"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={(e: { stopPropagation: () => void }) => e.stopPropagation()}
       >
         {text}
-        <ChevronDown className={cn("h-3 w-3 transition-opacity", isHovered ? "opacity-100" : "opacity-0")} />
+        <ChevronDown
+          className={cn("h-3 w-3 transition-opacity", isHovered ? "opacity-100" : "opacity-0", "max-md:opacity-100")}
+        />
       </div>
     </DatePickerPopover>
   );
@@ -304,18 +308,23 @@ export const useTaskTableStructure: UseTableStructureHook<TaskInterface, TaskFie
         return (
           <div
             data-testid={`task-row-${task.id}`}
+            data-phone-tap=""
             className={`flex cursor-pointer items-center gap-x-2 ${task.completed ? `text-muted-foreground` : `text-primary`}`}
             onClick={() => setTaskId(task.id)}
           >
             {canEdit(task) && (
-              <CircleCheckIcon
-                data-testid="task-toggle-complete"
-                className={`h-5 w-5 min-w-5 ${task.completed ? `text-muted fill-success` : `text-muted-foreground hover:text-success`}`}
+              <span
+                className="flex max-md:size-[44px] max-md:shrink-0 max-md:items-center max-md:justify-center"
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleCompleted(task);
                 }}
-              />
+              >
+                <CircleCheckIcon
+                  data-testid="task-toggle-complete"
+                  className={`h-5 w-5 min-w-5 ${task.completed ? `text-muted fill-success` : `text-muted-foreground hover:text-success`}`}
+                />
+              </span>
             )}
             {!task.completed && (
               <EisenhowerIcon

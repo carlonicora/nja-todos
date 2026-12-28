@@ -174,6 +174,30 @@ describe("useTaskTableStructure", () => {
     expect(mocks.setTaskId).toHaveBeenCalledWith("t1");
   });
 
+  it("the name is what a tap on a phone row opens", () => {
+    renderCell(TaskFields.name, makeTask());
+
+    expect(screen.getByTestId("task-row-t1").hasAttribute("data-phone-tap")).toBe(true);
+  });
+
+  it("clicking the area around the tick completes the task and does not open it", async () => {
+    mocks.toggleComplete.mockResolvedValue(undefined);
+    renderCell(TaskFields.name, makeTask());
+
+    fireEvent.click(screen.getByTestId("task-toggle-complete").parentElement as HTMLElement);
+
+    expect(mocks.toggleComplete).toHaveBeenCalledWith({ taskId: "t1", completed: true });
+    expect(mocks.setTaskId).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it("the clear-assignee button is always visible and 44 px on phones", () => {
+    renderCell(TaskFields.assignee, makeTask({ assignee: { id: "u2", name: "Ada" } }));
+
+    const classes = screen.getByTestId("task-row-assignee-clear").className.split(" ");
+    expect(classes).toEqual(expect.arrayContaining(["max-md:opacity-100", "max-md:size-[44px]"]));
+  });
+
   it("read-only: no tick", () => {
     mocks.hasPermission.mockReturnValue(false);
 

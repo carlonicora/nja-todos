@@ -59,12 +59,12 @@ export function EisenhowerMatrixBoard({ tasks, dataRetriever, headerControl, sco
   return (
     <div className={cn("flex flex-col", headerControl ? "" : "gap-4")}>
       {headerControl ? (
-        <div className="bg-card text-primary flex w-full items-center justify-between gap-x-2 rounded-t-lg border-b p-4 font-bold">
+        <div className="bg-card text-primary flex w-full items-center justify-between gap-x-2 rounded-t-lg border-b p-4 font-bold max-md:flex-wrap max-md:gap-y-2">
           <h2 className="text-muted-foreground flex items-center gap-x-2 text-xl font-light whitespace-nowrap">
             {Icon && <Icon className="text-primary h-6 w-6" />}
             {t(`task.eisenhower_matrix`)}
           </h2>
-          <div className="flex items-center gap-x-2">
+          <div className="flex items-center gap-x-2 max-md:flex-wrap max-md:gap-y-2">
             {headerControl}
             <TaskCreateButton />
             {dataRetriever && <ContentTableSearch data={dataRetriever} />}
@@ -75,7 +75,7 @@ export function EisenhowerMatrixBoard({ tasks, dataRetriever, headerControl, sco
           <TaskCreateButton />
         </div>
       )}
-      <div className={cn("grid grid-cols-2 items-start gap-4", headerControl && "p-4")}>
+      <div className={cn("grid grid-cols-2 items-start gap-4 max-md:grid-cols-1", headerControl && "p-4")}>
         {QUADRANTS.map((q) => (
           <div
             key={q.key}

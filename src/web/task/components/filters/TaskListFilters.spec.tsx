@@ -79,6 +79,12 @@ describe("TaskListFilters", () => {
     expect(data.addAdditionalParameter).toHaveBeenCalledWith("completedFilter", "completed");
   });
 
+  it.each(["task-filter-completed", "task-filter-overdue"])("the row of %s is 44 px tall on phones", (testId) => {
+    render(<TaskListFilters data={makeData() as any} overdue={false} onOverdueChange={vi.fn()} />);
+
+    expect(screen.getByTestId(testId).parentElement?.className.split(" ")).toContain("max-md:min-h-[44px]");
+  });
+
   it("the selected-priority count is a Badge", async () => {
     render(<TaskListFilters data={makeData() as any} overdue={false} onOverdueChange={vi.fn()} />);
 
