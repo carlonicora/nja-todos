@@ -20,7 +20,7 @@ export function TaskDeleter({ task, onDeleted }: TaskDeleterProps) {
   const { scope } = useTaskContext();
   const pageUrl = getTodosConfig().pageUrl;
 
-  // With a module page (`pageUrl`) an unscoped editor goes to it after a delete, as a360ai's deleter did
+  // With a module page (`pageUrl`) an unscoped editor goes to it after a delete
   // (`redirectTo`). A scoped editor sits on a record's own page (the campaign's tasks) and stays there.
   // Without `pageUrl` there is no module page, so no redirect (spec: "no redirect after delete").
   const redirectTo = pageUrl && !scope ? generateUrl({ page: pageUrl }) : undefined;
