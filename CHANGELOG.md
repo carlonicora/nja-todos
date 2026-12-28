@@ -1,3 +1,9 @@
+## [1.4.0](https://github.com/carlonicora/nja-todos/compare/v1.3.1...v1.4.0) (2026-12-28)
+
+### 🚀 Features
+
+* on phones, the task filters and the view switch wrap and are 44 px tall, the pickers in a task row are 44 px, a tap on a row opens the task, and the matrix has one column; nothing changes on desktop ([a29f616](https://github.com/carlonicora/nja-todos/commit/a29f616b2c3a31d67bfb946e487cc96d985c5cf1))
+
 ## [1.3.1](https://github.com/carlonicora/nja-todos/compare/v1.3.0...v1.3.1) (2026-12-28)
 
 ### ♻️ Chores
