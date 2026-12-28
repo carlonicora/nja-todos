@@ -1,3 +1,9 @@
+## [1.3.1](https://github.com/carlonicora/nja-todos/compare/v1.3.0...v1.3.1) (2026-12-28)
+
+### ♻️ Chores
+
+* a code comment and a test name about the task module no longer mention another app; nothing changes for apps that use the package ([c4ebd75](https://github.com/carlonicora/nja-todos/commit/c4ebd751a7bbfb724c1396c31642b6507f2d729e))
+
 ## [1.3.0](https://github.com/carlonicora/nja-todos/compare/v1.2.1...v1.3.0) (2026-12-22)
 
 ### 🚀 Features
