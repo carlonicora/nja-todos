@@ -96,6 +96,14 @@ class TaskPostAttributesDTO {
   dueDate?: string;
 
   @IsOptional()
+  @IsDateString()
+  startsAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endsAt?: string;
+
+  @IsOptional()
   @IsBoolean()
   completed?: boolean;
 }
@@ -119,6 +127,14 @@ class TaskPutAttributesDTO {
   dueDate?: string;
 
   @IsOptional()
+  @IsDateString()
+  startsAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endsAt?: string;
+
+  @IsOptional()
   @IsBoolean()
   completed?: boolean;
 }
@@ -140,6 +156,14 @@ class TaskPatchAttributesDTO {
   @IsOptional()
   @IsDateString()
   dueDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startsAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endsAt?: string;
 
   @IsOptional()
   @IsBoolean()

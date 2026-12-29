@@ -12,7 +12,7 @@ import type { ClsService } from "nestjs-cls";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
 import type { TodosModuleConfig, TodosRelationshipConfig } from "../../config/todos.config";
 import { buildTaskDescriptor } from "../entities/task";
-import { TaskRepository } from "./task.repository";
+import { TaskRepository, type TaskWindow } from "./task.repository";
 
 const projectMeta = { type: "projects", endpoint: "projects", nodeName: "project", labelName: "Project" };
 const sourceMeta = { type: "sources", endpoint: "sources", nodeName: "source", labelName: "Source" };
@@ -114,6 +114,25 @@ describe("TaskRepository", () => {
 
   const lastRead = () => (neo4j.readMany.mock.calls.at(-1)![0] as any).query as string;
 
+  describe("the slot of a write", () => {
+    const sent = { startsAt: "2026-12-07 09:30:00", endsAt: "2026-12-07T11.5+01" };
+    const written = { startsAt: "2026-12-07T09:30:00.000Z", endsAt: "2026-12-07T10:30:00.000Z" };
+    const params = () => neo4j.writeOne.mock.calls.at(-1)![0].queryParams!;
+
+    it.each(["create", "put", "patch"] as const)("%s writes every ISO form as a full instant", async (method) => {
+      const { repo } = build([]);
+      await repo[method]({ id: "t1", name: "A", completed: false, ...sent });
+      expect(params()).toMatchObject(written);
+    });
+
+    it("leaves a cleared end, and a value that is not a date, as they are", async () => {
+      const { repo } = build([]);
+      await repo.patch({ id: "t1", startsAt: null, endsAt: "tomorrow" });
+      expect(params()).toMatchObject({ endsAt: "tomorrow" });
+      expect(params().startsAt ?? null).toBeNull();
+    });
+  });
+
   describe("findFiltered", () => {
     it("defaults to open tasks, cursor, company scope and priority order", async () => {
       const { repo } = build([project, source, tags]);
@@ -144,7 +163,7 @@ describe("TaskRepository", () => {
     it("filters priority and term with parameters", async () => {
       const { repo } = build([project, source, tags]);
       await repo.findFiltered({ filterPriority: ["high"], term: "hand" });
-      const call = neo4j.readMany.mock.calls.at(-1)![0] as any;
+      const call = neo4j.readMany.mock.calls.at(-1)![0];
       expect(call.query).toContain("task.priority IN $filterPriority");
       expect(call.queryParams.filterPriority).toEqual(["high"]);
       expect(call.query).toContain("toLower(task.name) CONTAINS toLower($term)");
@@ -156,7 +175,7 @@ describe("TaskRepository", () => {
     it("matches the configured out edge with a parameter", async () => {
       const { repo } = build([project, source, tags]);
       await repo.findByLinked({ key: "project", relatedId: "p1" });
-      const call = neo4j.readMany.mock.calls.at(-1)![0] as any;
+      const call = neo4j.readMany.mock.calls.at(-1)![0];
       expect(call.query).toContain("(task)-[:PART_OF]->(:Project {id: $relatedId})");
       expect(call.queryParams.relatedId).toBe("p1");
     });
@@ -216,6 +235,60 @@ describe("TaskRepository", () => {
       expect(lastRead()).toContain("(task)-[:MADE_BY]->(:User {id: $userId})");
       expect(lastRead()).not.toMatch(/CREATED_BY|ASSIGNED_TO/);
     });
+  });
+
+  describe("the date window", () => {
+    const window = { windowFrom: "2026-12-04", windowTo: "2027-01-14" };
+    type Window = TaskWindow;
+    const lists: Array<[string, (repo: TaskRepository, params: Window) => Promise<unknown>]> = [
+      ["findFiltered", (repo, params) => repo.findFiltered(params)],
+      ["findByUser", (repo, params) => repo.findByUser({ ...params, userId: "u2" })],
+      ["findByLinked", (repo, params) => repo.findByLinked({ ...params, key: "project", relatedId: "p1" })],
+    ];
+    const RULE = "EXISTS { MATCH (task)-[:CREATED_BY]->(currentUser) }";
+
+    it.each(lists)("%s keeps the tasks of the window, after the read rule and before the page", async (_n, list) => {
+      const { repo } = build([project, source, tags]);
+      await list(repo, window);
+      const call = neo4j.readMany.mock.calls.at(-1)![0];
+      const cypher = collapse(call.query);
+      expect(call.queryParams).toMatchObject(window);
+      expect(cypher).toContain("task.startsAt < datetime($windowTo) + duration({days: 2})");
+      expect(cypher).toContain("task.endsAt >= datetime($windowFrom) - duration({days: 1})");
+      expect(cypher).toContain("task.dueDate >= date($windowFrom) AND task.dueDate <= date($windowTo)");
+      expect(cypher.indexOf(RULE)).toBeGreaterThanOrEqual(0);
+      expect(cypher.indexOf("$windowFrom")).toBeGreaterThan(cypher.indexOf(RULE));
+      expect(cypher.indexOf("{CURSOR}")).toBeGreaterThan(cypher.lastIndexOf("$windowTo"));
+    });
+
+    it.each(lists)("%s without a window has no window clause", async (_n, list) => {
+      const { repo } = build([project, source, tags]);
+      await list(repo, {});
+      const cypher = collapse(lastRead());
+      expect(cypher).not.toContain("$windowFrom");
+      expect(cypher).not.toContain("$windowTo");
+      expect(cypher).toContain(RULE);
+      expect(cypher).toContain("{CURSOR}");
+    });
+
+    it.each(lists)("%s joins the window to the other filters as one condition", async (_n, list) => {
+      const { repo } = build([project, source, tags]);
+      await list(repo, { ...window, completedFilter: "all", filterPriority: ["high"], term: "x" } as Window);
+      const cypher = collapse(lastRead());
+      expect(cypher).toMatch(/(WHERE|AND) \( \(task\.startsAt IS NOT NULL/);
+      expect(cypher).toMatch(/date\(\$windowTo\)\) \) (WITH task WHERE|AND) task\.priority IN \$filterPriority/);
+      expect(cypher).not.toMatch(/WHERE (WHERE|AND)\b/);
+    });
+  });
+
+  it("onModuleInit indexes the start of the slot and the due date", async () => {
+    const { repo } = build([project, source, tags]);
+    // The library's own part looks up the stored full-text index.
+    Object.assign(neo4j, { read: vi.fn().mockResolvedValue({ records: [] }) });
+    await repo.onModuleInit();
+    const queries = neo4j.writeOne.mock.calls.map(([call]) => call.query);
+    expect(queries).toContain("CREATE INDEX task_starts_at IF NOT EXISTS FOR (task:Task) ON (task.startsAt)");
+    expect(queries).toContain("CREATE INDEX task_due_date IF NOT EXISTS FOR (task:Task) ON (task.dueDate)");
   });
 
   describe("findTask", () => {

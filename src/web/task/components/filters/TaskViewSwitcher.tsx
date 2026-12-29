@@ -3,13 +3,14 @@
 import { cn } from "@carlonicora/nextjs-jsonapi/core";
 import { useTranslations } from "next-intl";
 
-export type TaskViewMode = "list" | "matrix" | "assigned" | "created";
+export type TaskViewMode = "list" | "matrix" | "assigned" | "created" | "timeline";
 
 const MODE_LABELS: Record<TaskViewMode, string> = {
   list: "task.views.list",
   matrix: "task.views.matrix",
   assigned: "task.my_tasks",
   created: "task.my_created_tasks",
+  timeline: "task.views.timeline",
 };
 
 type TaskViewSwitcherProps = {
@@ -22,7 +23,7 @@ export function TaskViewSwitcher({ value, modes, onChange }: TaskViewSwitcherPro
   const t = useTranslations();
 
   return (
-    <div className="bg-muted inline-flex items-center rounded-md p-0.5">
+    <div className="bg-muted inline-flex items-center rounded-md p-0.5 max-md:flex-wrap">
       {modes.map((mode) => (
         <button
           key={mode}

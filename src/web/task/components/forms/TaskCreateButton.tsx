@@ -7,12 +7,12 @@ import { useTranslations } from "next-intl";
 import { getTodosConfig } from "../../../config/todos.config";
 import { getTodosUiConfig } from "../../../config/todos.ui.config";
 import { TodosModules } from "../../../todos.modules";
-import { useTaskContext } from "../../contexts/TaskContext";
+import { NewTaskDefaults, useTaskContext } from "../../contexts/TaskContext";
 
-/** Opens the editor on a new task; the provider's scope prefills its link. Hidden when a required `one`
- *  link can be neither prefilled by the scope nor picked with a picker or selector the app injected: the editor
- *  could never create that task. */
-export function TaskCreateButton() {
+/** Opens the editor on a new task, seeded with `defaults` (a function is asked at the click); the provider's scope
+ *  prefills its link. Hidden when a required `one` link can be neither prefilled by the scope nor picked with a picker
+ *  or selector the app injected: the editor could never create that task. */
+export function TaskCreateButton({ defaults }: { defaults?: NewTaskDefaults | (() => NewTaskDefaults) } = {}) {
   const t = useTranslations();
   const { setNewTask, scope } = useTaskContext();
   const { hasPermissionToModule } = useCurrentUserContext();
@@ -33,7 +33,12 @@ export function TaskCreateButton() {
   if (unpickable) return null;
 
   return (
-    <Button data-testid="task-create" size="sm" onClick={() => setNewTask()} variant={`outline`}>
+    <Button
+      data-testid="task-create"
+      size="sm"
+      onClick={() => setNewTask(typeof defaults === "function" ? defaults() : defaults)}
+      variant={`outline`}
+    >
       {t(`task.create`)}
     </Button>
   );

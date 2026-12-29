@@ -14,6 +14,7 @@ import {
 } from "@carlonicora/nestjs-neo4jsonapi";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { ClsService } from "nestjs-cls";
+import { isoInstant } from "../../common/iso-instant";
 import { buildTaskAccessPredicate, relationshipHop } from "../../common/task-access";
 import {
   linkRelationships,
@@ -33,7 +34,10 @@ export type TaskListFilters = {
   filterPriority?: string[];
   orderByFields?: SortCriterion[];
   fetchAll?: boolean;
-};
+} & TaskWindow;
+
+/** The timeline's date window, both `YYYY-MM-DD` or neither; validated by the service. */
+export type TaskWindow = { windowFrom: string; windowTo: string } | { windowFrom?: undefined; windowTo?: undefined };
 
 /** Priority as a rank (high, medium, low, then none), so `priority` never sorts alphabetically (spec call C14). */
 const TASK_PRIORITY_RANK = codeOrderBy(
@@ -178,11 +182,41 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
     return super.relatedIdsFor(checked, mode, relationship);
   }
 
+  /** Neo4j's own parser refuses some of the ISO forms the DTO accepts, so each end of the slot is written as a full
+   *  instant. A value that is not a date goes on as it is, for Neo4j to refuse. */
+  private withInstants(params: { id: string; [key: string]: any }): { id: string; [key: string]: any } {
+    const written = { ...params };
+    for (const field of ["startsAt", "endsAt"]) {
+      if (typeof written[field] !== "string") continue;
+      const instant = isoInstant(written[field]);
+      if (!Number.isNaN(instant)) written[field] = new Date(instant).toISOString();
+    }
+    return written;
+  }
+
+  async create(params: { id: string; [key: string]: any }): Promise<void> {
+    return super.create(this.withInstants(params));
+  }
+
+  async put(params: { id: string; [key: string]: any }): Promise<void> {
+    return super.put(this.withInstants(params));
+  }
+
+  async patch(params: { id: string; [key: string]: any }): Promise<void> {
+    return super.patch(this.withInstants(params));
+  }
+
   async onModuleInit() {
     await super.onModuleInit();
 
     await this.neo4j.writeOne({
       query: `CREATE INDEX task_completed IF NOT EXISTS FOR (${taskMeta.nodeName}:${taskMeta.labelName}) ON (${taskMeta.nodeName}.completed)`,
+    });
+    await this.neo4j.writeOne({
+      query: `CREATE INDEX task_starts_at IF NOT EXISTS FOR (${taskMeta.nodeName}:${taskMeta.labelName}) ON (${taskMeta.nodeName}.startsAt)`,
+    });
+    await this.neo4j.writeOne({
+      query: `CREATE INDEX task_due_date IF NOT EXISTS FOR (${taskMeta.nodeName}:${taskMeta.labelName}) ON (${taskMeta.nodeName}.dueDate)`,
     });
   }
 
@@ -206,7 +240,24 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
     return `${prefix} ${taskMeta.nodeName}.completed = false`; // default: uncompleted
   }
 
+  /**
+   * The timeline's window (spec §6): a slot overlapping it, a day's margin each side for the
+   * reader's time zone, or a task with no slot due inside it.
+   */
+  private windowClause(params: TaskListFilters): string | undefined {
+    if (!params.windowFrom) return undefined;
+    const task = taskMeta.nodeName;
+    return `(
+        (${task}.startsAt IS NOT NULL AND ${task}.endsAt IS NOT NULL
+          AND ${task}.startsAt < datetime($windowTo) + duration({days: 2})
+          AND ${task}.endsAt >= datetime($windowFrom) - duration({days: 1}))
+        OR (${task}.startsAt IS NULL AND ${task}.dueDate IS NOT NULL
+          AND ${task}.dueDate >= date($windowFrom) AND ${task}.dueDate <= date($windowTo))
+      )`;
+  }
+
   async findFiltered(params: TaskListFilters & { cursor?: JsonApiCursorInterface }): Promise<Task[]> {
+    const window = this.windowClause(params);
     const query = this.neo4j.initQuery({
       cursor: params.cursor,
       serialiser: this.descriptor.model,
@@ -217,12 +268,15 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
       ...query.queryParams,
       term: params.term,
       filterPriority: params.filterPriority,
+      windowFrom: params.windowFrom,
+      windowTo: params.windowTo,
     };
 
     query.query += `
       ${this.buildDefaultMatch()}
       ${this.securityService.userHasAccess({ validator: () => this.buildUserHasAccess() })}
       ${this.completedFilterClause(params.completedFilter, "WHERE")} WITH ${taskMeta.nodeName}
+      ${window ? `WHERE ${window} WITH ${taskMeta.nodeName}` : ""}
       ${params.filterPriority ? `WHERE ${taskMeta.nodeName}.priority IN $filterPriority WITH ${taskMeta.nodeName}` : ""}
       ${params.term ? `WHERE toLower(${taskMeta.nodeName}.name) CONTAINS toLower($term)` : ""}
       WITH ${taskMeta.nodeName}
@@ -238,6 +292,7 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
   async findByUser(
     params: TaskListFilters & { userId: string; creator?: boolean; cursor?: JsonApiCursorInterface },
   ): Promise<Task[]> {
+    const window = this.windowClause(params);
     const query = this.neo4j.initQuery({
       cursor: params.cursor,
       serialiser: this.descriptor.model,
@@ -249,6 +304,8 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
       userId: params.userId,
       term: params.term,
       filterPriority: params.filterPriority,
+      windowFrom: params.windowFrom,
+      windowTo: params.windowTo,
     };
 
     query.query += `
@@ -266,6 +323,7 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
 
 
       ${this.completedFilterClause(params.completedFilter, "AND")}
+      ${window ? `AND ${window}` : ""}
       ${params.filterPriority ? `AND ${taskMeta.nodeName}.priority IN $filterPriority` : ""}
       ${params.term ? `AND toLower(${taskMeta.nodeName}.name) CONTAINS toLower($term)` : ""}
       WITH ${taskMeta.nodeName}
@@ -294,6 +352,7 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
       ? `WHERE EXISTS { MATCH (${taskMeta.nodeName})${edge}(linked:${labelName} {id: $relatedId}) WHERE ${this.linkedRecordAccess(recordLink, "linked")} }`
       : `WHERE (${taskMeta.nodeName})${edge}(:${labelName} {id: $relatedId})`;
 
+    const window = this.windowClause(params);
     const query = this.neo4j.initQuery({
       cursor: params.cursor,
       serialiser: this.descriptor.model,
@@ -305,6 +364,8 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
       relatedId: params.relatedId,
       term: params.term,
       filterPriority: params.filterPriority,
+      windowFrom: params.windowFrom,
+      windowTo: params.windowTo,
     };
 
     query.query += `
@@ -312,6 +373,7 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
       ${this.securityService.userHasAccess({ validator: () => this.buildUserHasAccess() })}
       ${hop}
       ${this.completedFilterClause(params.completedFilter, "AND")} WITH ${taskMeta.nodeName}
+      ${window ? `WHERE ${window} WITH ${taskMeta.nodeName}` : ""}
       ${params.filterPriority ? `WHERE ${taskMeta.nodeName}.priority IN $filterPriority WITH ${taskMeta.nodeName}` : ""}
       ${params.term ? `WHERE toLower(${taskMeta.nodeName}.name) CONTAINS toLower($term)` : ""}
       WITH ${taskMeta.nodeName}

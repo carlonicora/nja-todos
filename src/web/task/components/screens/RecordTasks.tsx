@@ -22,8 +22,8 @@ function RecordTaskDeepLink({ scope }: { scope: TaskScope }): null {
   return null;
 }
 
-/** The tasks linked to one record, for use inside that record's page (a tab): the embedded list and matrix,
- *  the editor and `?task=<id>`. A new task is linked to the record. Renders nothing without Read on Tasks. */
+/** The tasks linked to one record, for use inside that record's page (a tab): the embedded list, matrix and
+ *  timeline, the editor and `?task=<id>`. A new task is linked to the record. Renders nothing without Read on Tasks. */
 export function RecordTasks({ scope, nameBadges }: RecordTasksProps) {
   const { hasPermissionToModule } = useCurrentUserContext();
   if (!hasPermissionToModule({ module: TodosModules.Task, action: Action.Read })) return null;

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -40,6 +40,7 @@ describe("TaskCreateButton", () => {
   beforeEach(() => {
     vi.stubGlobal(Symbol.for("nja-todos.config") as unknown as string, undefined);
     vi.stubGlobal(Symbol.for("nja-todos.ui") as unknown as string, undefined);
+    mocks.setNewTask.mockReset();
     mocks.hasPermission.mockReset();
     mocks.hasPermission.mockReturnValue(true);
     mocks.scope = undefined;
@@ -92,5 +93,31 @@ describe("TaskCreateButton", () => {
     });
     render(<TaskCreateButton />);
     expect(screen.getByTestId("task-create")).toBeTruthy();
+  });
+
+  it("opens the new task with the defaults it is given", () => {
+    configureTodos({ relationships: [] });
+    const defaults = { dueDate: new Date(2026, 11, 7) };
+    render(<TaskCreateButton defaults={defaults} />);
+    fireEvent.click(screen.getByTestId("task-create"));
+    expect(mocks.setNewTask).toHaveBeenCalledTimes(1);
+    expect(mocks.setNewTask.mock.calls[0]).toEqual([defaults]);
+  });
+
+  it("asks for the defaults at the click when they are a function", () => {
+    configureTodos({ relationships: [] });
+    const defaults = vi.fn(() => ({ dueDate: new Date(2026, 11, 7) }));
+    render(<TaskCreateButton defaults={defaults} />);
+    expect(defaults).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("task-create"));
+    expect(mocks.setNewTask.mock.calls).toEqual([[{ dueDate: new Date(2026, 11, 7) }]]);
+  });
+
+  it("opens the new task without defaults when it is given none", () => {
+    configureTodos({ relationships: [] });
+    render(<TaskCreateButton />);
+    fireEvent.click(screen.getByTestId("task-create"));
+    expect(mocks.setNewTask).toHaveBeenCalledTimes(1);
+    expect(mocks.setNewTask.mock.calls[0]).toEqual([undefined]);
   });
 });

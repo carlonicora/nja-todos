@@ -18,6 +18,8 @@ export type Task = Entity & {
   content?: string;
   priority?: TaskPriority;
   dueDate?: string;
+  startsAt?: Date;
+  endsAt?: Date;
   completed: boolean;
   owner?: User;
   assignee?: User;
@@ -156,6 +158,18 @@ export function buildTaskDescriptor(
         description: "Priority: high, medium or low; absent when none.",
       },
       dueDate: { type: "date", sortable: true, description: "Calendar date the task is due." },
+      startsAt: {
+        type: "datetime",
+        sortable: true,
+        description:
+          "When the planned work starts. Set together with endsAt, and before it. Send an ISO 8601 instant with its offset.",
+      },
+      endsAt: {
+        type: "datetime",
+        sortable: true,
+        description:
+          "When the planned work ends. Set together with startsAt, and after it. Send an ISO 8601 instant with its offset.",
+      },
       completed: { type: "boolean", default: false, description: "Whether the task is done." },
     },
     computed: {

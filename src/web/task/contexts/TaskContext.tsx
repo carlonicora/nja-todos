@@ -11,12 +11,17 @@ import { isNotFoundError } from "../../utils/isNotFoundError";
 import { TaskInterface } from "../data/TaskInterface";
 import { TaskService } from "../data/TaskService";
 
+/** Values a new task starts with, given by the page that opens it. */
+export type NewTaskDefaults = { dueDate?: Date };
+
 export type TaskContextType = {
   task: TaskInterface | undefined;
   scope: TaskScope | undefined;
   /** Opens the editor on a fresh read of the task (`GET tasks/:id`): rows, cards and app code use this. */
   setTaskId: (taskId: string) => Promise<void>;
-  setNewTask: () => void;
+  /** Opens the editor on a new task, seeded with `defaults` when given. */
+  setNewTask: (defaults?: NewTaskDefaults) => void;
+  newTaskDefaults: NewTaskDefaults | undefined;
   /** Opens the editor on a task the caller has just read (the deep link). */
   showTask: (task: TaskInterface) => void;
   taskEditorShown: boolean;
@@ -42,12 +47,14 @@ export function TaskProvider({ children, scope }: TaskProviderProps) {
   const pageUrl = getTodosConfig().pageUrl;
 
   const [task, setTask] = useState<TaskInterface | undefined>(undefined);
+  const [newTaskDefaults, setNewTaskDefaults] = useState<NewTaskDefaults | undefined>(undefined);
   const [taskEditorShown, setTaskEditorShown] = useState<boolean>(false);
   const [version, setVersion] = useState<number>(0);
 
   const setTaskId = async (taskId: string) => {
     try {
       setTask(await TaskService.findOne({ id: taskId }));
+      setNewTaskDefaults(undefined);
       setTaskEditorShown(true);
     } catch (error) {
       // Same answers as the deep link: a deleted task, one of another company and one the user may not
@@ -60,6 +67,7 @@ export function TaskProvider({ children, scope }: TaskProviderProps) {
 
   const showTask = (currentTask: TaskInterface) => {
     setTask(currentTask);
+    setNewTaskDefaults(undefined);
     setTaskEditorShown(true);
   };
 
@@ -68,13 +76,15 @@ export function TaskProvider({ children, scope }: TaskProviderProps) {
     setTask((prev) => (prev?.id === currentTask.id ? currentTask : prev));
   };
 
-  const setNewTask = () => {
+  const setNewTask = (defaults?: NewTaskDefaults) => {
     setTask(undefined);
+    setNewTaskDefaults(defaults);
     setTaskEditorShown(true);
   };
 
   const hideTaskEditor = () => {
     setTask(undefined);
+    setNewTaskDefaults(undefined);
     setTaskEditorShown(false);
   };
 
@@ -85,6 +95,7 @@ export function TaskProvider({ children, scope }: TaskProviderProps) {
         scope: scope,
         setTaskId: setTaskId,
         setNewTask: setNewTask,
+        newTaskDefaults: newTaskDefaults,
         showTask: showTask,
         taskEditorShown: taskEditorShown,
         setTaskEditorShown: setTaskEditorShown,
@@ -120,6 +131,7 @@ const defaultTaskContext: TaskContextType = {
   scope: undefined,
   setTaskId: async () => {},
   setNewTask: () => {},
+  newTaskDefaults: undefined,
   showTask: () => {},
   taskEditorShown: false,
   setTaskEditorShown: () => {},

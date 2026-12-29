@@ -4,8 +4,16 @@ import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureTodos, type TodosWebConfig } from "../../../config/todos.config";
 import { configureTodosUi, type TaskLinkPickerProps } from "../../../config/todos.ui.config";
-import { TaskProvider, useTaskContext } from "../../contexts/TaskContext";
+import {
+  type NewTaskDefaults,
+  TaskProvider,
+  useRefreshOnTaskEditorClose,
+  useTaskContext,
+} from "../../contexts/TaskContext";
 import { TaskEditor } from "./TaskEditor";
+
+/** One object for every render, as the real context gives. */
+const currentUser = vi.hoisted(() => ({ id: "u1", name: "Carlo" }));
 
 const mocks = vi.hoisted(() => ({
   patch: vi.fn(),
@@ -21,6 +29,11 @@ const mocks = vi.hoisted(() => ({
   hasPermission: vi.fn(),
   errorToast: vi.fn(),
 }));
+
+/** What the editor's `FormDateTime` fields show, and what a user does to them, by field id. */
+const dateTimeFields = vi.hoisted(
+  () => ({}) as Record<string, { value: Date | undefined; pick: (value: Date) => void; clear: () => void }>,
+);
 
 vi.mock("../../data/TaskService", () => ({
   TaskService: {
@@ -44,7 +57,7 @@ vi.mock(
     new Proxy(
       {
         useCurrentUserContext: () => ({
-          currentUser: { id: "u1", name: "Carlo" },
+          currentUser,
           hasPermissionToModule: mocks.hasPermission,
         }),
         SharedProvider: ({ children }: { children: ReactNode }) => children,
@@ -64,6 +77,21 @@ vi.mock("@carlonicora/nextjs-jsonapi/components", async (importOriginal) => ({
       onClick={() => p.onChange?.([{ type: "paragraph", content: "Bring snacks" }], false)}
     />
   ),
+  // Like the real field: a picked value is written into the form before `onChange`, a cleared one after it.
+  FormDateTime: (p: any) => {
+    dateTimeFields[p.id] = {
+      value: p.form.watch(p.id) || undefined,
+      pick: (value) => {
+        p.form.setValue(p.id, value);
+        p.onChange?.(value);
+      },
+      clear: () => {
+        p.onChange?.(undefined);
+        p.form.setValue(p.id, "");
+      },
+    };
+    return <div data-testid={`datetime-${p.id}`}>{p.form.formState.errors[p.id]?.message}</div>;
+  },
   UserSelector: (p: any) => <div data-testid="user-selector-stub" onClick={() => p.onChange?.(undefined)} />,
   errorToast: mocks.errorToast,
 }));
@@ -393,6 +421,37 @@ describe("TaskEditor", () => {
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ name: "Fresh", content: undefined }));
   });
+
+  it("two tasks created in a row get different ids", async () => {
+    mocks.hasPermission.mockReturnValue(true);
+    mocks.create.mockResolvedValue({ id: "t2", name: "New" });
+    function NewOpener() {
+      const { setNewTask } = useTaskContext();
+      return <button data-testid="open-new" onClick={() => setNewTask()} />;
+    }
+    render(
+      <TaskProvider scope={{ key: "campaign", id: "8a1e1c9e-2f4b-4c6d-9a7b-1d2e3f4a5b6c" }}>
+        <NewOpener />
+        <TaskEditor />
+      </TaskProvider>,
+    );
+
+    for (const [index, name] of ["First", "Second"].entries()) {
+      fireEvent.click(screen.getByTestId("open-new"));
+      fireEvent.change(await screen.findByTestId("task-editor-name"), { target: { value: name } });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("task-editor").closest("form") as HTMLFormElement);
+      });
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(index + 1));
+      await waitFor(() => expect(screen.queryByTestId("task-editor")).toBeNull());
+    }
+
+    const [first, second] = mocks.create.mock.calls.map(([created]) => created.id);
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+  });
+
   it("each opening reads the comments again, so another user's comment shows on reopen", async () => {
     mocks.hasPermission.mockReturnValue(true);
     renderEditor();
@@ -769,6 +828,229 @@ describe("TaskEditor", () => {
         resolveToggle(undefined);
       });
 
+      expect(screen.getByTestId("task-editor")).toBeInTheDocument();
+    });
+  });
+
+  describe("the planned slot", () => {
+    /** Local time, December 2026. */
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour);
+    const slotTask = { ...task, startsAt: at(7, 9), endsAt: at(7, 11) };
+    const scopeId = "8a1e1c9e-2f4b-4c6d-9a7b-1d2e3f4a5b6c";
+
+    const pick = (field: "startsAt" | "endsAt", value: Date) => act(async () => dateTimeFields[field].pick(value));
+    const clear = (field: "startsAt" | "endsAt") => act(async () => dateTimeFields[field].clear());
+    const expectFields = (startsAt: Date | undefined, endsAt: Date | undefined) => {
+      expect(dateTimeFields.startsAt.value).toEqual(startsAt);
+      expect(dateTimeFields.endsAt.value).toEqual(endsAt);
+    };
+    const submit = () =>
+      act(async () => {
+        fireEvent.submit(screen.getByTestId("task-editor").closest("form") as HTMLFormElement);
+      });
+
+    function NewOpener({ defaults }: { defaults?: NewTaskDefaults }) {
+      const { setNewTask } = useTaskContext();
+      return <button data-testid="open-new" onClick={() => setNewTask(defaults)} />;
+    }
+
+    async function openNewTask(defaults?: NewTaskDefaults) {
+      render(
+        <TaskProvider scope={{ key: "campaign", id: scopeId }}>
+          <NewOpener defaults={defaults} />
+          <TaskEditor />
+        </TaskProvider>,
+      );
+      fireEvent.click(screen.getByTestId("open-new"));
+      fireEvent.change(await screen.findByTestId("task-editor-name"), { target: { value: "Fresh" } });
+    }
+
+    beforeEach(() => {
+      for (const id of Object.keys(dateTimeFields)) delete dateTimeFields[id];
+      mocks.hasPermission.mockReturnValue(true);
+      mocks.patch.mockImplementation(async (changes: object) => ({ ...slotTask, ...changes }));
+      mocks.create.mockResolvedValue({ id: "t2", name: "Fresh" });
+    });
+
+    it("a saved task shows its slot", async () => {
+      renderEditor(slotTask);
+
+      expect(await screen.findByTestId("task-editor-starts-at")).toContainElement(
+        screen.getByTestId("datetime-startsAt"),
+      );
+      expect(screen.getByTestId("task-editor-ends-at")).toContainElement(screen.getByTestId("datetime-endsAt"));
+      expectFields(at(7, 9), at(7, 11));
+    });
+
+    it("a new task starts with the due date it is opened with", async () => {
+      await openNewTask({ dueDate: at(9, 0) });
+      await submit();
+
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({ dueDate: at(9, 0), startsAt: undefined, endsAt: undefined }),
+      );
+    });
+
+    it("filling Start on an empty slot sets End one hour later and saves both", async () => {
+      renderEditor();
+      await screen.findByTestId("task-editor");
+      await pick("startsAt", at(7, 9));
+
+      expect(mocks.patch).toHaveBeenCalledTimes(1);
+      expect(mocks.patch).toHaveBeenCalledWith({ id: "t1", startsAt: at(7, 9), endsAt: at(7, 10) });
+      expectFields(at(7, 9), at(7, 10));
+    });
+
+    it("filling End on an empty slot sets Start one hour earlier and saves both", async () => {
+      renderEditor();
+      await screen.findByTestId("task-editor");
+      await pick("endsAt", at(7, 9));
+
+      expect(mocks.patch).toHaveBeenCalledTimes(1);
+      expect(mocks.patch).toHaveBeenCalledWith({ id: "t1", startsAt: at(7, 8), endsAt: at(7, 9) });
+      expectFields(at(7, 8), at(7, 9));
+    });
+
+    it("an End before Start shows an error and is not saved; changing Start clears it", async () => {
+      renderEditor(slotTask);
+      await screen.findByTestId("task-editor");
+      await pick("endsAt", at(7, 8));
+
+      expect(mocks.patch).not.toHaveBeenCalled();
+      expect(screen.getByTestId("datetime-endsAt").textContent).toBe("task.fields.ends_at.error");
+      expectFields(at(7, 9), at(7, 8));
+
+      await pick("startsAt", at(8, 9));
+      expect(mocks.patch).toHaveBeenCalledTimes(1);
+      expect(mocks.patch).toHaveBeenCalledWith({ id: "t1", startsAt: at(8, 9), endsAt: at(8, 10) });
+      expect(screen.getByTestId("datetime-endsAt").textContent).toBe("");
+      expectFields(at(8, 9), at(8, 10));
+    });
+
+    it("tells the view behind to reload only once a running slot save has answered", async () => {
+      let answer!: (task: unknown) => void;
+      mocks.patch.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const reload = vi.fn();
+      function View() {
+        useRefreshOnTaskEditorClose(reload);
+        return null;
+      }
+      render(
+        <TaskProvider>
+          <Opener task={slotTask} />
+          <View />
+          <TaskEditor />
+        </TaskProvider>,
+      );
+      await screen.findByTestId("task-editor");
+      await pick("startsAt", at(9, 10));
+      await act(async () => {
+        fireEvent.keyDown(document, { key: "Escape" });
+      });
+      expect(mocks.patch).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+
+      await act(async () => answer({ ...slotTask, startsAt: at(9, 10), endsAt: at(9, 12) }));
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    });
+
+    it("an End still after Start is saved, and Start stays", async () => {
+      renderEditor(slotTask);
+      await screen.findByTestId("task-editor");
+      await pick("endsAt", at(8, 12));
+
+      expect(mocks.patch).toHaveBeenCalledTimes(1);
+      expect(mocks.patch).toHaveBeenCalledWith({ id: "t1", startsAt: at(7, 9), endsAt: at(8, 12) });
+      expect(screen.getByTestId("datetime-endsAt").textContent).toBe("");
+      expectFields(at(7, 9), at(8, 12));
+    });
+
+    it("moving Start moves End with it", async () => {
+      renderEditor(slotTask);
+      await screen.findByTestId("task-editor");
+      await pick("startsAt", at(9, 10));
+
+      expect(mocks.patch).toHaveBeenCalledTimes(1);
+      expect(mocks.patch).toHaveBeenCalledWith({ id: "t1", startsAt: at(9, 10), endsAt: at(9, 12) });
+      expectFields(at(9, 10), at(9, 12));
+    });
+
+    it.each(["startsAt", "endsAt"] as const)("clearing %s clears both", async (field) => {
+      renderEditor(slotTask);
+      await screen.findByTestId("task-editor");
+      await clear(field);
+
+      expect(mocks.patch).toHaveBeenCalledTimes(1);
+      expect(mocks.patch).toHaveBeenCalledWith({ id: "t1", startsAt: null, endsAt: null });
+      expectFields(undefined, undefined);
+    });
+
+    it("a new task is created with its slot", async () => {
+      await openNewTask();
+      await pick("startsAt", at(7, 9));
+      await submit();
+
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+      expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ startsAt: at(7, 9), endsAt: at(7, 10) }));
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    it("a new task whose slot was cleared is created without one", async () => {
+      await openNewTask();
+      await pick("startsAt", at(7, 9));
+      await clear("endsAt");
+      await submit();
+
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+      expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ startsAt: undefined, endsAt: undefined }));
+    });
+
+    it("a new task cannot be created while End shows its error", async () => {
+      await openNewTask();
+      await waitFor(() => expect(screen.getByTestId("modal-button-create")).not.toBeDisabled());
+      await pick("startsAt", at(7, 9));
+      await pick("endsAt", at(7, 8));
+
+      expect(screen.getByTestId("modal-button-create")).toBeDisabled();
+      // A submit that does not go through the button is refused too, and the sheet stays open.
+      await submit();
+      expect(mocks.create).not.toHaveBeenCalled();
+      expect(screen.getByTestId("task-editor")).toBeInTheDocument();
+    });
+
+    it("the End error is gone when the editor is opened again", async () => {
+      renderEditor(slotTask);
+      await screen.findByTestId("task-editor");
+      await pick("endsAt", at(7, 8));
+      await act(async () => {
+        fireEvent.keyDown(document, { key: "Escape" });
+      });
+      await waitFor(() => expect(screen.queryByTestId("task-editor")).toBeNull());
+
+      fireEvent.click(screen.getByTestId("reopen"));
+      await screen.findByTestId("task-editor");
+      expect(screen.getByTestId("datetime-endsAt").textContent).toBe("");
+      expectFields(at(7, 9), at(7, 11));
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    it("saves nothing for a user without Update on the task", async () => {
+      mocks.hasPermission.mockReturnValue(false);
+      renderEditor(slotTask);
+      await screen.findByTestId("task-editor");
+      await pick("startsAt", at(9, 10));
+
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    it("a slot save that fails shows the save error", async () => {
+      mocks.patch.mockRejectedValue({ status: 400 });
+      renderEditor(slotTask);
+      await screen.findByTestId("task-editor");
+      await pick("startsAt", at(9, 10));
+
+      expect(mocks.errorToast).toHaveBeenCalledWith(expect.objectContaining({ title: "task.errors.save" }));
       expect(screen.getByTestId("task-editor")).toBeInTheDocument();
     });
   });

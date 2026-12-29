@@ -1,6 +1,6 @@
 # @carlonicora/nja-todos
 
-Tasks and Task Comments for apps built on `@carlonicora/nestjs-neo4jsonapi` and `@carlonicora/nextjs-jsonapi`: a task list, an Eisenhower board, and an editor with notes, assignee, due date, priority and comments, plus in-app, push and email notifications. The app declares which of its own entities a task links to, once on the API and once on the web, and writes no task code.
+Tasks and Task Comments for apps built on `@carlonicora/nestjs-neo4jsonapi` and `@carlonicora/nextjs-jsonapi`: a task list, an Eisenhower board, a timeline, and an editor with notes, assignee, start, end, due date, priority and comments, plus in-app, push and email notifications. The app declares which of its own entities a task links to, once on the API and once on the web, and writes no task code.
 
 ## 1. What the package is
 
@@ -9,7 +9,7 @@ Tasks and Task Comments for apps built on `@carlonicora/nestjs-neo4jsonapi` and 
 | Requirement | Version or note |
 |---|---|
 | `@carlonicora/nestjs-neo4jsonapi` | 8.61.0 or later |
-| `@carlonicora/nextjs-jsonapi` | 6.64.0 or later |
+| `@carlonicora/nextjs-jsonapi` | 6.69.0 or later |
 | A worker process | the API started in worker mode. Notifications and emails are sent by a queue processor that runs only there |
 | Redis and Neo4j | Redis holds the queue. The libraries already need both |
 
@@ -22,7 +22,7 @@ The package has no `dependencies`. Every peer is optional: an app installs the p
 | Package | Range | Half |
 |---|---|---|
 | `@carlonicora/nestjs-neo4jsonapi` | `^8.61.0` | API |
-| `@carlonicora/nextjs-jsonapi` | `^6.64.0` | Web |
+| `@carlonicora/nextjs-jsonapi` | `^6.69.0` | Web |
 | `@hookform/resolvers` | `^7.0.6` | Web |
 | `@nestjs/bullmq` | `^12.0.2` | API |
 | `@nestjs/common` | `^12.0.1` | API |
@@ -345,13 +345,13 @@ Writing the notes needs only the permission of the route, Create or Update on Ta
 
 | Route | Route kind | Does |
 |---|---|---|
-| `GET tasks` | list | company's tasks; `search`, `completedFilter` (default open, `completed`, `overdue`, `all`), `filterPriority`, `sort` |
+| `GET tasks` | list | company's tasks; `search`, `completedFilter` (default open, `completed`, `overdue`, `all`), `filterPriority`, `sort`, `windowFrom` and `windowTo` |
 | `GET <linked endpoint>/:<key>Id/tasks` | list | tasks linked to that entity, one route per configured relationship: with the example above, `GET projects/:projectId/tasks`, `GET persons/:peopleId/tasks` and `GET documents/:sourceDocumentId/tasks`; same filters |
 | `GET users/:userId/tasks?creator=` | list | tasks assigned to that user, or created by them with `creator=true` (any other value lists the assigned ones) |
 | `GET tasks/:taskId` | readOne | one task; logs a read audit entry |
 | `POST tasks` | create | create; an id that already exists is refused with 409 |
 | `PUT tasks/:taskId` | update | replace all fields and all changeable links (never the creator, an immutable link or a read-only link). Not used by the package's screens |
-| `PATCH tasks/:taskId` | update | change only the fields sent, `completed` included; a field sent as null is cleared (due date, priority). Links are not changed here |
+| `PATCH tasks/:taskId` | update | change only the fields sent, `completed` included; a field sent as null is cleared (due date, priority, start, end). Start and end are cleared together: one sent as null while the other stays set is refused with 400. Links are not changed here |
 | `PATCH tasks/:taskId/relationships` | update | replace the task's configured links: a link left out is removed, a required one must be present. Read-only links are never touched; an immutable one sent with a different value is refused with 400 |
 | `PATCH tasks/:taskId/toggle-complete` | update | complete / reopen; the wanted value is sent, so a repeat changes nothing |
 | `PATCH tasks/:taskId/assignee/:assigneeId` | update | set the assignee |
@@ -361,7 +361,9 @@ Writing the notes needs only the permission of the route, Create or Update on Ta
 | `POST taskcomments` | create | add a comment to a task; the task is named at `data.relationships.task.data.id` |
 | `PUT taskcomments/:taskCommentId`, `DELETE taskcomments/:taskCommentId` | update, delete | edit the text of / delete a comment; only its author, 403 for anyone else. PUT names the comment's task at `data.relationships.task.data.id`; another task is refused with 400 |
 
-List filters: `search`; `completedFilter`, absent for open tasks, or `completed`, `overdue`, `all`; `filterPriority`; `sort`. Every route carries `JwtAuthGuard`. A write invalidates the cached task lists and the cached copy of each linked entity.
+List filters: `search`; `completedFilter`, absent for open tasks, or `completed`, `overdue`, `all`; `filterPriority`; `sort`; `windowFrom` and `windowTo`. Every route carries `JwtAuthGuard`. A write invalidates the cached task lists and the cached copy of each linked entity.
+
+`windowFrom` and `windowTo` are dates (`YYYY-MM-DD`). Send both or neither; one alone, a malformed date, or a `windowTo` before `windowFrom` is refused with 400. With them, a list returns only the tasks whose start-to-end slot overlaps those dates and, among tasks with no slot, those whose due date is inside them. The slot test is one day wider on each side, because the API does not know the browser's time zone.
 
 ### Module ids, seed migration and permissions
 
@@ -414,12 +416,25 @@ The same shape is passed for tasks (`decorators.task`) and for comments (`decora
 
 Code of the app that walks the graph by a fixed list of edge types (cascade deletes, locks, clones, exports, image cleanup) needs the configured edge (task → entity) and `HAS_COMMENT` (task → comments). A clone or export that throws on an unknown label must skip or handle `Task` and `TaskComment`.
 
+### Task fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | the task's name |
+| `content` | BlockNote JSON | the notes |
+| `priority` | `TaskPriority` | the priority |
+| `dueDate` | calendar date | the deadline |
+| `startsAt`, `endsAt` | instants | the planned slot. Both are set or neither is, and the end is after the start; anything else is refused with 400 |
+| `completed` | boolean | whether the task is done |
+
+The slot and the due date are independent. Overdue and the matrix read only the due date.
+
 ### Events
 
 | Event | Constant | Emitted when | Payload |
 |---|---|---|---|
 | `todos.task.created` | `TodosEvent.TaskCreated` | a task is created | `TodosTaskEventPayload` |
-| `todos.task.updated` | `TodosEvent.TaskUpdated` | name, notes, priority or due date change | `TodosTaskEventPayload` |
+| `todos.task.updated` | `TodosEvent.TaskUpdated` | name, notes, priority, due date, start or end change | `TodosTaskEventPayload` |
 | `todos.task.completed` | `TodosEvent.TaskCompleted` | `completed` flips to true, by any route | `TodosTaskEventPayload` |
 | `todos.task.reopened` | `TodosEvent.TaskReopened` | `completed` flips to false, by any route | `TodosTaskEventPayload` |
 | `todos.task.assignee_changed` | `TodosEvent.TaskAssigneeChanged` | the assignee is set, changed or cleared, by any route | `TodosTaskEventPayload` |
@@ -564,7 +579,14 @@ import { Modules } from "@carlonicora/nextjs-jsonapi/core";
 
 configureTodos({
   relationships: [
-    { key: "project", module: () => Modules.Project, cardinality: "one", required: true, immutable: true },
+    {
+      key: "project",
+      module: () => Modules.Project,
+      cardinality: "one",
+      required: true,
+      immutable: true,
+      project: true,
+    },
     { key: "people", module: () => Modules.Person, cardinality: "many", dtoKey: "persons" },
     { key: "sourceDocument", module: () => Modules.Document, cardinality: "one", readOnly: true },
   ],
@@ -594,7 +616,8 @@ Each entry of `relationships`:
 | `immutable` | `boolean` | `false` | its selector is disabled once the task is saved |
 | `readOnly` | `boolean` | `false` | shown, never sent |
 | `dtoKey` | `string` | `key` | relationship name in request bodies, as on the API |
-| `label` | `(entity: ApiDataInterface) => string` | the record's `name` | the text that names a linked record in the list, the matrix and the editor, for records that have no `name` |
+| `label` | `(entity: ApiDataInterface) => string` | the record's `name` | the text that names a linked record in the list, the matrix, the timeline and the editor, for records that have no `name` |
+| `project` | `boolean` | `false` | this link's records are projects: the Timeline view gives each one a row. Several links can be projects |
 
 Selectors and editor options are client code, so they are set apart with `configureTodosUi`, from a client file the app's layout renders once (the selector itself is shown under "Deep links, read-only users and selectors"). Render `<TodosUiSetup />` once inside the app's client providers:
 
@@ -659,7 +682,7 @@ Labels use the ICU plural form `{count, plural, =1 {…} other {…}}`.
 
 ### Mount a page
 
-**A page of tasks linked to one entity.** Render it from the app's page for that entity, the way the app renders its other screens. Its views are "Tasks" and "Matrix". A new task gets the page's entity prefilled and its selector hidden.
+**A page of tasks linked to one entity.** Render it from the app's page for that entity, the way the app renders its other screens. Its views are "Tasks", "Matrix" and "Timeline". A new task gets the page's entity prefilled and its selector hidden.
 
 <!-- example: examples/web/ProjectTasksScreen.tsx -->
 ```tsx
@@ -686,9 +709,9 @@ export function ProjectTasksScreen({ projectId }: { projectId: string }) {
 }
 ```
 
-**Inside a record's page, such as a tab.** Render `RecordTasks` with the record as `scope`: `<RecordTasks scope={{ key: "project", id }} />`. It holds the list, the matrix, the editor and the `?task=<id>` link, with no page container of its own, and links a new task to the record. Its view is kept in the address as `?tasksView=list` or `?tasksView=matrix`, so the page's own `?tab=` is left alone. It renders nothing for a user without Read on Tasks.
+**Inside a record's page, such as a tab.** Render `RecordTasks` with the record as `scope`: `<RecordTasks scope={{ key: "project", id }} />`. It holds the list, the matrix, the timeline, the editor and the `?task=<id>` link, with no page container of its own, and links a new task to the record. Its view is kept in the address as `?tasksView=list`, `?tasksView=matrix` or `?tasksView=timeline`, so the page's own `?tab=` is left alone. It renders nothing for a user without Read on Tasks.
 
-**A standalone page of the current user's tasks.** Render `UserTasksScreen` from the app's page (here `/tasks`). Its views are "Assigned", "Created" and "Matrix", and it opens `?task=<id>`. Set `pageUrl` in `configureTodos` and in `TaskModule`.
+**A standalone page of the current user's tasks.** Render `UserTasksScreen` from the app's page (here `/tasks`). Its views are "Assigned", "Created", "Matrix" and "Timeline", and it opens `?task=<id>`. Set `pageUrl` in `configureTodos` and in `TaskModule`.
 
 <!-- example: examples/web/TasksPage.tsx -->
 ```tsx
@@ -703,12 +726,16 @@ The page has no scope, so a new task's links are picked in the editor with the s
 
 `useTaskDeepLink` must run inside `TaskProvider`.
 
+**The Timeline view.** It shows tasks as bars across two weeks, six weeks or six months. A task with a start and an end covers the days between them. A task with only a due date is a one-day bar on that date, and a task with neither is not shown. A user with write permission on Tasks can drag a bar with a mouse or a pen to change its dates. Rows come from the links flagged `project: true` in `configureTodos`: one group per flagged link, one row per record, and a "No project" row for the tasks linked to none. A task linked to two projects is in both rows. With no link flagged, or on the page of a record whose own link is flagged, the view shows one row with all the tasks.
+
 | Component or hook | Props |
 |---|---|
 | `TaskProvider` | `{ children: ReactNode; scope?: TaskScope }`. `scope` prefills the link of a new task |
-| `TaskListContainer` | `{ scope?: TaskScope; user?: UserInterface; nameBadges?: TaskNameBadges; embedded?: boolean }`. With `scope`, views "list" and "matrix"; with `user`, "assigned", "created" and "matrix". `nameBadges` (`(task: TaskInterface) => ReactNode`) renders extra badges after each task name in the list. `embedded` drops the page container and keeps the view in `?tasksView=` instead of `?tab=` |
+| `TaskListContainer` | `{ scope?: TaskScope; user?: UserInterface; nameBadges?: TaskNameBadges; embedded?: boolean }`. With `scope`, views "list", "matrix" and "timeline"; with `user`, "assigned", "created", "matrix" and "timeline". `nameBadges` (`(task: TaskInterface) => ReactNode`) renders extra badges after each task name in the list. `embedded` drops the page container and keeps the view in `?tasksView=` instead of `?tab=` |
 | `TasksList` | `{ scope?: TaskScope; user?: UserInterface; type?: "assigned" \| "created"; headerControl?: ReactNode; limit?: number; fullWidth?: boolean; nameBadges?: TaskNameBadges }` |
 | `EisenhowerMatrixBoardTab` | `{ scope?: TaskScope; user?: UserInterface; headerControl?: ReactNode }` |
+| `TaskTimelineTab` | `{ scope?: TaskScope; user?: UserInterface; headerControl?: ReactNode }` |
+| `TaskCreateButton` | `{ defaults?: NewTaskDefaults \| (() => NewTaskDefaults) }`. `defaults.dueDate` prefills the due date of the new task; a function is asked at the click |
 | `TaskEditor` | `{ extraTabs?: Array<{ key: string; label: string; content: (task: TaskInterface) => ReactNode }> }`. `extraTabs` adds tabs after "Comments" |
 | `RecordTasks` | `{ scope: TaskScope; nameBadges?: TaskNameBadges }`. The tasks of one record, for use inside its page |
 | `UserTasksScreen` | none. The current user's tasks: `TaskProvider` with no scope, `useTaskDeepLink`, `TaskListContainer` with `user` and `TaskEditor`. Renders nothing without a current user |
@@ -718,7 +745,7 @@ The page has no scope, so a new task's links are picked in the editor with the s
 
 **Deep links.** `?task=<id>` on the page opens that task's editor, and closing the editor removes the parameter. On a page with a scope, the task opens when any of its links under that key is the page's record. A task that is gone, or outside the page's scope, shows the standard "not found" toast and the parameter is removed. Opening a task from a row or a card does not change the URL.
 
-**Read-only users.** A user without write permission on Tasks sees the list and the board without Create, without the complete ticks and without inline changes. Opening a task shows the editor with every field disabled and no complete or delete controls. Comments are readable; adding, editing and deleting them needs write permission on Task Comments.
+**Read-only users.** A user without write permission on Tasks sees the list, the board and the timeline without Create, without the complete ticks, without inline changes and without dragging. Opening a task shows the editor with every field disabled and no complete or delete controls. Comments are readable; adding, editing and deleting them needs write permission on Task Comments.
 
 **Selectors.** A selector picks the entity of one relationship in the editor:
 
@@ -832,7 +859,7 @@ configureTodosUi({ linkPicker: LinkPicker });
 
 `@carlonicora/nja-todos/web/core`:
 
-- `configureTodos`, `getTodosConfig`, `getLinkedLabel` (the text of a linked record, by its `label` option), and the types `TaskScope`, `TodosWebConfig`, `TodosWebRelationshipConfig`
+- `configureTodos`, `getTodosConfig`, `getLinkedLabel` (the text of a linked record, by its `label` option), `getProjectRelationships` (the links flagged `project`), and the types `TaskScope`, `TodosWebConfig`, `TodosWebRelationshipConfig`
 - `Task`, `TaskInterface`, `TaskInput`, `TaskFields`, `TaskService`, `TaskListParams`
 - `TaskComment`, `TaskCommentInterface`, `TaskCommentInput`, `TaskCommentService`
 - `TaskModule`, `TaskCommentModule`
@@ -841,10 +868,10 @@ configureTodosUi({ linkPicker: LinkPicker });
 `@carlonicora/nja-todos/web`:
 
 - contexts and hooks: `TaskProvider`, `useTaskContext`, `useRefreshOnTaskEditorClose`, `useTaskDeepLink`, `TaskCommentProvider`, `useTaskCommentContext`, `useTaskTableStructure`, `useTaskOverdueParam`
-- components: `TaskEditor`, `TaskDeleter`, `TaskCommentList`, `TaskCommentEditor`, `TasksList`, `TaskListContainer`, `TaskViewSwitcher`, `TaskListFilters`, `TaskCreateButton`, `RecordTasks`, `UserTasksScreen`, `EisenhowerMatrixBoard`, `EisenhowerMatrixBoardTab`, `EisenhowerIcon`, `TaskMatrixCard`
+- components: `TaskEditor`, `TaskDeleter`, `TaskCommentList`, `TaskCommentEditor`, `TasksList`, `TaskListContainer`, `TaskViewSwitcher`, `TaskListFilters`, `TaskPriorityFilter`, `TaskCreateButton`, `RecordTasks`, `UserTasksScreen`, `EisenhowerMatrixBoard`, `EisenhowerMatrixBoardTab`, `EisenhowerIcon`, `TaskMatrixCard`, `TaskTimelineTab`
 - helpers: `getEisenhowerQuadrant`, `getTaskPrioritiesSelectOptions`
 - client configuration: `configureTodosUi`, `getTodosUiConfig`, `useTodosEditorProps`
-- types: `TaskViewMode`, `EisenhowerQuadrant`, `TodosUiConfig`, `TaskRelationshipSelectorProps`, `TaskLinkPickerProps`, `TaskLinkValue`
+- types: `NewTaskDefaults`, `TaskViewMode`, `EisenhowerQuadrant`, `TodosUiConfig`, `TaskRelationshipSelectorProps`, `TaskLinkPickerProps`, `TaskLinkValue`
 
 ## 5. Worked example: tasks of a project
 
@@ -904,13 +931,13 @@ import { configureTodos } from "@carlonicora/nja-todos/web/core";
 import { Modules } from "@carlonicora/nextjs-jsonapi/core";
 
 configureTodos({
-  relationships: [{ key: "project", module: () => Modules.Project, cardinality: "one" }],
+  relationships: [{ key: "project", module: () => Modules.Project, cardinality: "one", project: true }],
   taskPath: (task) => `/tasks?task=${task.id}`,
   pageUrl: "/tasks",
 });
 ```
 
-The same link, by the same key, with the same optional cardinality; `pageUrl` names the standalone page.
+The same link, by the same key, with the same optional cardinality; `project: true` gives each project a row in the Timeline view, and `pageUrl` names the standalone page.
 
 The picker:
 

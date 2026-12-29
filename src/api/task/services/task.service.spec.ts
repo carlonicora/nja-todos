@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { BadRequestException, ConflictException, NotFoundException, ForbiddenException } from "@nestjs/common";
 import {
+  type JsonApiDTOData,
   entityDescriptorRegistry,
   entityTenancyRegistry,
   type JsonApiService,
@@ -335,6 +336,149 @@ describe("TaskService", () => {
       expect(repo.setCompleted).toHaveBeenCalledTimes(2);
       expect(events(TodosEvent.TaskCompleted)).toHaveLength(1);
       expect(queue.add).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("the planned slot", () => {
+    const nine = "2026-12-07T09:00:00.000Z";
+    const ten = "2026-12-07T10:00:00.000Z";
+    const write = (attributes: Record<string, unknown>): JsonApiDTOData => ({
+      type: "tasks",
+      id: "t1",
+      attributes,
+      relationships: {},
+    });
+    /** A new object per call: the framework never returns the same Date twice. */
+    const slot = () => ({ startsAt: new Date(nine), endsAt: new Date(ten) });
+
+    /** The stored task has the slot 09:00 to 10:00; `changes` is what the read after the write differs by. */
+    const storeSlot = (changes: Record<string, any> = {}) => {
+      before = { ...before, ...slot() };
+      thenAfter({ ...before, ...slot(), ...changes });
+    };
+
+    const refused = async (call: Promise<unknown>) => {
+      await expect(call).rejects.toBeInstanceOf(BadRequestException);
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(repo.put).not.toHaveBeenCalled();
+      expect(repo.patch).not.toHaveBeenCalled();
+      expect(emitter.emit).not.toHaveBeenCalled();
+    };
+
+    it.each([
+      ["only a start", { startsAt: nine }],
+      ["only an end", { endsAt: ten }],
+      ["an end before the start", { startsAt: ten, endsAt: nine }],
+      ["an end equal to the start", { startsAt: nine, endsAt: nine }],
+      ["an end equal to the start in another offset", { startsAt: nine, endsAt: "2026-12-07T10:00:00+01:00" }],
+      ["an end that cannot be compared", { startsAt: nine, endsAt: "tomorrow" }],
+      ["a day that does not exist", { startsAt: "2026-02-30T09:00:00Z", endsAt: ten }],
+      ["a reversed slot in the short ISO forms", { startsAt: "2026-12-07T10Z", endsAt: "20261207T093000Z" }],
+    ])("create and PUT refuse %s", async (_name, attributes) => {
+      const data = write({ name: "A", ...attributes });
+      await refused(service.createFromDTO({ data }));
+      await refused(service.putFromDTO({ data }));
+    });
+
+    it("create writes a valid slot as it was sent", async () => {
+      await service.createFromDTO({ data: write({ name: "A", startsAt: nine, endsAt: ten }) });
+      expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ startsAt: nine, endsAt: ten }));
+    });
+
+    it.each([
+      ["only an end before the stored start", { endsAt: "2026-12-07T08:00:00.000Z" }],
+      ["only a start after the stored end", { startsAt: "2026-12-07T11:00:00.000Z" }],
+      ["only the start cleared", { startsAt: null }],
+      ["only the end cleared", { endsAt: null }],
+    ])("PATCH refuses %s", async (_name, attributes) => {
+      storeSlot();
+      await refused(service.patchFromDTO({ data: write(attributes) }));
+    });
+
+    it.each([
+      ["both cleared", { startsAt: null, endsAt: null }],
+      ["only a later end", { endsAt: "2026-12-08T10:00:00.000Z" }],
+    ])("PATCH accepts %s", async (_name, attributes) => {
+      storeSlot();
+      await service.patchFromDTO({ data: write(attributes) });
+      expect(repo.patch).toHaveBeenCalledWith({ id: "t1", ...attributes });
+    });
+
+    it("passes a sent slot on as it was written: the repository converts it", async () => {
+      const sent = { startsAt: "2026-12-07 09:30:00", endsAt: "2026-12-07T11.5+01" };
+      await service.createFromDTO({ data: write({ name: "A", ...sent }) });
+      expect(repo.create).toHaveBeenCalledWith(expect.objectContaining(sent));
+      storeSlot();
+      await service.patchFromDTO({ data: write({ endsAt: "2026-12-07T09:30:00" }) });
+      expect(repo.patch).toHaveBeenCalledWith({ id: "t1", endsAt: "2026-12-07T09:30:00" });
+    });
+
+    it("PATCH takes an end present with no value as not sent, as the repository does", async () => {
+      storeSlot();
+      await service.patchFromDTO({ data: write({ startsAt: "2026-12-07T09:30:00.000Z", endsAt: undefined }) });
+      expect(repo.patch).toHaveBeenCalledTimes(1);
+    });
+
+    it("PATCH of another field on a task without a slot is not checked", async () => {
+      await service.patchFromDTO({ data: write({ name: "B" }) });
+      expect(repo.patch).toHaveBeenCalledWith({ id: "t1", name: "B" });
+    });
+
+    it("PUT without the slot clears it", async () => {
+      storeSlot({ startsAt: undefined, endsAt: undefined });
+      await service.putFromDTO({ data: write({ name: "A" }) });
+      expect(repo.put).toHaveBeenCalledWith(expect.objectContaining({ startsAt: null, endsAt: null }));
+    });
+
+    it("announces a changed start", async () => {
+      storeSlot({ startsAt: new Date("2026-12-07T08:00:00.000Z") });
+      await service.patchFromDTO({ data: write({ startsAt: "2026-12-07T08:00:00.000Z" }) });
+      expect(events(TodosEvent.TaskUpdated)[0][1]).toMatchObject({ changes: ["startsAt"] });
+    });
+
+    it("does not announce an unchanged slot when the task is renamed", async () => {
+      storeSlot({ name: "B" });
+      await service.patchFromDTO({ data: write({ name: "B" }) });
+      expect(events(TodosEvent.TaskUpdated)[0][1]).toMatchObject({ changes: ["name"] });
+    });
+  });
+
+  describe("the date window", () => {
+    const lists: Array<[string, (query: any) => Promise<unknown>, () => any]> = [
+      ["find", (query) => service.find({ query }), () => repo.findFiltered],
+      ["findByUser", (query) => service.findByUser({ query, userId: "u2" }), () => repo.findByUser],
+      [
+        "findByLinked",
+        (query) => service.findByLinked({ query, key: "tags", relatedId: "g1" }),
+        () => repo.findByLinked,
+      ],
+    ];
+
+    it.each(lists)("%s passes a valid window on", async (_name, list, read) => {
+      const window = { windowFrom: "2026-12-04", windowTo: "2027-01-14" };
+      await list(window);
+      expect(read()).toHaveBeenCalledWith(expect.objectContaining(window));
+    });
+
+    it.each(lists)("%s passes no window when none is asked for", async (_name, list, read) => {
+      await list({});
+      expect(read().mock.calls[0][0]).not.toHaveProperty("windowFrom");
+      expect(read().mock.calls[0][0]).not.toHaveProperty("windowTo");
+    });
+
+    it.each(lists)("%s refuses a window that is not two dates in order", async (_name, list, read) => {
+      for (const query of [
+        { windowFrom: "2026-12-04" },
+        { windowTo: "2026-12-04" },
+        { windowFrom: "2026-12-04", windowTo: "2026-12-03" },
+        { windowFrom: "2026-13-40", windowTo: "2027-01-14" },
+        { windowFrom: "2026-02-30", windowTo: "2027-01-14" },
+        { windowFrom: "yesterday", windowTo: "2027-01-14" },
+        { windowFrom: ["2026-12-04"], windowTo: "2027-01-14" },
+        { windowFrom: "", windowTo: "" },
+      ])
+        await expect(list(query)).rejects.toBeInstanceOf(BadRequestException);
+      expect(read()).not.toHaveBeenCalled();
     });
   });
 

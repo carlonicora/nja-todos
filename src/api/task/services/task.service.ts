@@ -26,6 +26,7 @@ import { Queue } from "bullmq";
 import { ClsService } from "nestjs-cls";
 import { TodosEvent } from "../../../shared/todos.events";
 import { TODOS_MODULE_IDS } from "../../../shared/todos.module.ids";
+import { isoInstant } from "../../common/iso-instant";
 import {
   linkRelationships,
   TASK_DESCRIPTOR,
@@ -42,7 +43,7 @@ import {
   type TodosNotificationJobData,
 } from "../../notifications/todos.queue";
 import type { Task } from "../entities/task";
-import { TaskRepository } from "../repositories/task.repository";
+import { TaskRepository, type TaskWindow } from "../repositories/task.repository";
 
 /**
  * `priority` is sortable by its rank, which the repository computes. It is accepted here by name
@@ -54,7 +55,7 @@ const TASK_SORT_ALLOW: readonly string[] = ["priority"];
 const CONSTRAINT_VALIDATION_FAILED = "Neo.ClientError.Schema.ConstraintValidationFailed";
 
 /** The attributes whose change is announced as one TaskUpdated event. */
-const ANNOUNCED_FIELDS = ["name", "content", "priority", "dueDate"] as const;
+const ANNOUNCED_FIELDS = ["name", "content", "priority", "dueDate", "startsAt", "endsAt"] as const;
 
 type TaskListQuery = {
   query: any;
@@ -89,12 +90,39 @@ const listFilters = (params: TaskListQuery): { completedFilter?: string; filterP
   };
 };
 
+const isCalendarDate = (value: unknown): value is string => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
+
+/** The timeline's date window, from the request's query string: both `YYYY-MM-DD` or neither (spec §6). */
+const listWindow = (params: TaskListQuery): TaskWindow => {
+  const windowFrom: unknown = params.query?.windowFrom;
+  const windowTo: unknown = params.query?.windowTo;
+  if (windowFrom === undefined && windowTo === undefined) return {};
+  if (!isCalendarDate(windowFrom) || !isCalendarDate(windowTo) || windowTo < windowFrom)
+    throw new BadRequestException("windowFrom and windowTo must both be dates, in order");
+  return { windowFrom, windowTo };
+};
+
 /** A link the user may send whose records are filtered by the reader's own access. */
 const isWritableRecordLink = (entry: TodosRelationshipConfig): boolean =>
   entry.access === "record" && !entry.readOnly && !entry.immutable;
 
-/** null and undefined both mean "no value". */
-const sameValue = (a: unknown, b: unknown): boolean => (a ?? null) === (b ?? null);
+/** null and undefined both mean "no value"; two Date objects for one instant are the same value. */
+const comparable = (value: unknown): unknown => (value instanceof Date ? value.getTime() : (value ?? null));
+const sameValue = (a: unknown, b: unknown): boolean => comparable(a) === comparable(b);
+
+/** Both set or both absent, and the end strictly after the start (spec §4). null and undefined mean absent. */
+function assertSlot(slot: { startsAt?: unknown; endsAt?: unknown }): void {
+  const hasStart = (slot.startsAt ?? null) !== null;
+  const hasEnd = (slot.endsAt ?? null) !== null;
+  if (hasStart !== hasEnd) throw new BadRequestException("A task needs both a start and an end, or neither");
+  // Written as a negation, so a value that cannot be compared (NaN) is refused and never stored unchecked.
+  if (hasStart && !(isoInstant(slot.endsAt) > isoInstant(slot.startsAt)))
+    throw new BadRequestException("The end must be after the start");
+}
 
 /**
  * Tasks. Every read and write loads the task with TaskRepository.findTask, which applies the read
@@ -131,6 +159,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
       await this.taskRepository.findFiltered({
         fetchAll: params.fetchAll,
         ...listFilters(params),
+        ...listWindow(params),
         term: params.term,
         orderByFields,
         cursor: paginator.generateCursor(),
@@ -150,6 +179,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
         fetchAll: params.fetchAll,
         filterPriority: params.filterPriority,
         completedFilter: params.completedFilter,
+        ...listWindow(params),
         term: params.term,
         orderByFields,
         cursor: paginator.generateCursor(),
@@ -169,6 +199,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
         fetchAll: params.fetchAll,
         filterPriority: params.filterPriority,
         completedFilter: params.completedFilter,
+        ...listWindow(params),
         term: params.term,
         orderByFields,
         cursor: paginator.generateCursor(),
@@ -255,6 +286,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
   async createFromDTO(params: { data: JsonApiDTOData }): Promise<JsonApiSingleDocument> {
     await this.assertMayReadTasks();
     const repoParams = this.mapDTOToParams(params.data, "create");
+    assertSlot({ startsAt: repoParams.startsAt, endsAt: repoParams.endsAt });
     for (const entry of this.writableRecordLinks())
       repoParams[entry.key] = await this.resolveLinks({ key: entry.key, sent: idsOf(repoParams[entry.key]) });
     try {
@@ -287,6 +319,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
     const { visible, stored: previous } = await this.loadForWrite(params.data.id);
     this.assertImmutableLinksUnchanged(previous, params.data);
     const repoParams = this.mapDTOToParams(params.data, "put");
+    assertSlot({ startsAt: repoParams.startsAt, endsAt: repoParams.endsAt });
     // A full update clears the notes it does not send. The library keeps an absent (or undefined)
     // restricted field, because it takes it for one restrictWrites stripped.
     repoParams.content ??= null;
@@ -311,6 +344,11 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
   async patchFromDTO(params: { data: JsonApiDTOData }): Promise<JsonApiSingleDocument> {
     const { visible, stored: previous } = await this.loadForWrite(params.data.id);
     const { completed, ...repoParams } = this.mapDTOToPatchParams(params.data);
+    // The repository leaves an undefined value as stored, so it is checked as stored; null clears.
+    assertSlot({
+      startsAt: repoParams.startsAt === undefined ? previous.startsAt : repoParams.startsAt,
+      endsAt: repoParams.endsAt === undefined ? previous.endsAt : repoParams.endsAt,
+    });
     for (const entry of this.writableRecordLinks()) {
       if (!(entry.key in repoParams)) continue;
       repoParams[entry.key] = await this.resolveLinks({

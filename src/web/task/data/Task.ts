@@ -17,6 +17,8 @@ export class Task extends AbstractApiData implements TaskInterface {
   private _content?: any;
   private _priority?: TaskPriority;
   private _dueDate?: Date;
+  private _startsAt?: Date;
+  private _endsAt?: Date;
   private _completed?: boolean;
   private _creator?: UserInterface;
   private _assignee?: UserInterface;
@@ -37,6 +39,14 @@ export class Task extends AbstractApiData implements TaskInterface {
 
   get dueDate(): Date | undefined {
     return this._dueDate;
+  }
+
+  get startsAt(): Date | undefined {
+    return this._startsAt;
+  }
+
+  get endsAt(): Date | undefined {
+    return this._endsAt;
   }
 
   get completed(): boolean {
@@ -74,6 +84,8 @@ export class Task extends AbstractApiData implements TaskInterface {
     this._content = parseRichText(attributes.content);
     this._priority = attributes.priority ?? undefined;
     this._dueDate = attributes.dueDate ? new Date(attributes.dueDate) : undefined;
+    this._startsAt = attributes.startsAt ? new Date(attributes.startsAt) : undefined;
+    this._endsAt = attributes.endsAt ? new Date(attributes.endsAt) : undefined;
     this._completed = attributes.completed ?? false;
 
     this._hasHiddenLinks = data.jsonApi.meta?.hiddenLinks === true;
@@ -99,6 +111,10 @@ export class Task extends AbstractApiData implements TaskInterface {
     if (data.priority !== undefined) response.data.attributes.priority = data.priority;
     if (data.dueDate !== undefined)
       response.data.attributes.dueDate = data.dueDate === null ? null : formatLocalDate(data.dueDate);
+    if (data.startsAt !== undefined)
+      response.data.attributes.startsAt = data.startsAt === null ? null : data.startsAt.toISOString();
+    if (data.endsAt !== undefined)
+      response.data.attributes.endsAt = data.endsAt === null ? null : data.endsAt.toISOString();
     if (data.completed !== undefined) response.data.attributes.completed = data.completed;
 
     if (data.assigneeId !== undefined)

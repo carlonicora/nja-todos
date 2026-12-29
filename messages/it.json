@@ -17,7 +17,8 @@
     "read_only": "Puoi leggere questo task ma non modificarlo.",
     "views": {
       "list": "Task",
-      "matrix": "Matrice"
+      "matrix": "Matrice",
+      "timeline": "Timeline"
     },
     "filter": {
       "completed": "Completati",
@@ -48,6 +49,15 @@
         "label": "Data di scadenza",
         "placeholder": "Seleziona data di scadenza"
       },
+      "starts_at": {
+        "label": "Inizio",
+        "placeholder": "Seleziona inizio"
+      },
+      "ends_at": {
+        "label": "Fine",
+        "placeholder": "Seleziona fine",
+        "error": "La fine deve essere dopo l'inizio"
+      },
       "description": {
         "label": "Note"
       },
@@ -76,6 +86,24 @@
       "delete": "Elimina: Non Urgente e Non Importante"
     },
     "eisenhower_matrix": "Matrice",
+    "timeline": {
+      "project": "Progetto",
+      "no_project": "Nessun progetto",
+      "open": "{count, plural, =1 {# aperto} other {# aperti}}",
+      "today": "Oggi",
+      "previous": "Precedente",
+      "next": "Successivo",
+      "zoom": {
+        "day": "Due settimane",
+        "week": "Sei settimane",
+        "month": "Sei mesi"
+      },
+      "hide_done": "Nascondi completati",
+      "collapse": "Comprimi tutto",
+      "expand": "Espandi tutto",
+      "empty": "Nessun task in queste date",
+      "load_error": "Impossibile caricare i task"
+    },
     "tabs": {
       "comments": "Commenti"
     },

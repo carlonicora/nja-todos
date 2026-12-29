@@ -134,6 +134,47 @@ describe("Task", () => {
       expect(json.data.attributes.dueDate).toBe("2026-11-26");
     });
 
+    it("rehydrate reads the slot as dates", () => {
+      const task = rehydrate({
+        name: "x",
+        startsAt: "2026-12-07T09:00:00.000Z",
+        endsAt: "2026-12-07T10:00:00.000Z",
+      });
+      expect(task.startsAt).toBeInstanceOf(Date);
+      expect(task.startsAt!.toISOString()).toBe("2026-12-07T09:00:00.000Z");
+      expect(task.endsAt).toBeInstanceOf(Date);
+      expect(task.endsAt!.toISOString()).toBe("2026-12-07T10:00:00.000Z");
+    });
+
+    it("rehydrate leaves an absent slot undefined", () => {
+      const task = rehydrate({ name: "x" });
+      expect(task.startsAt).toBeUndefined();
+      expect(task.endsAt).toBeUndefined();
+    });
+
+    it("the slot is written as ISO strings", () => {
+      const json = new Task().createJsonApi({
+        id: "t1",
+        startsAt: new Date("2026-12-07T09:00:00.000Z"),
+        endsAt: new Date("2026-12-07T10:00:00.000Z"),
+      });
+      expect(json.data.attributes).toEqual({
+        startsAt: "2026-12-07T09:00:00.000Z",
+        endsAt: "2026-12-07T10:00:00.000Z",
+      });
+    });
+
+    it("a null slot is written as null", () => {
+      const json = new Task().createJsonApi({ id: "t1", startsAt: null, endsAt: null });
+      expect(json.data.attributes).toEqual({ startsAt: null, endsAt: null });
+    });
+
+    it("an omitted slot is not sent", () => {
+      const json = new Task().createJsonApi({ id: "t1", name: "x" });
+      expect(json.data.attributes).not.toHaveProperty("startsAt");
+      expect(json.data.attributes).not.toHaveProperty("endsAt");
+    });
+
     it("priority null is written as null", () => {
       const json = new Task().createJsonApi({ id: "t1", priority: null });
       expect(json.data.attributes.priority).toBeNull();

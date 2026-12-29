@@ -51,9 +51,17 @@ describe("buildTaskDescriptor", () => {
       content: { type: "string", kind: { type: "richtext" } },
       priority: { type: "string", excludeFromSearch: true },
       dueDate: { type: "date", sortable: true },
+      startsAt: { type: "datetime", sortable: true },
+      endsAt: { type: "datetime", sortable: true },
       completed: { type: "boolean", default: false },
     });
     expect(descriptor.fieldDefaults).toEqual({ completed: false });
+  });
+
+  it("describes the two ends of the planned slot in the catalogue", () => {
+    const { fields } = buildTaskDescriptor({ ...base, catalogue: { task: "T", comment: "C" } });
+    expect(fields.startsAt.description).toMatch(/endsAt/);
+    expect(fields.endsAt.description).toMatch(/startsAt/);
   });
 
   it("declares owner and assignee as optional user links", () => {

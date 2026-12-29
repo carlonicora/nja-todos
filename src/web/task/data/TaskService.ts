@@ -1,6 +1,7 @@
 import {
   AbstractService,
   EndpointCreator,
+  formatLocalDate,
   HttpMethod,
   Modules,
   type NextRef,
@@ -26,7 +27,10 @@ export type TaskListParams = {
   sort?: string;
   next?: NextRef;
   prev?: PreviousRef;
-};
+} & TaskWindow;
+
+/** The first and last calendar day to read tasks for: both or neither. */
+type TaskWindow = { windowFrom: Date; windowTo: Date } | { windowFrom?: undefined; windowTo?: undefined };
 
 export class TaskService extends AbstractService {
   private static addListParams(endpoint: EndpointCreator, params: TaskListParams): EndpointCreator {
@@ -36,6 +40,10 @@ export class TaskService extends AbstractService {
     if (params.fetchAll) endpoint.addAdditionalParam("fetchAll", "true");
     if (params.pageSize) endpoint.addAdditionalParam("page[size]", String(params.pageSize));
     if (params.sort) endpoint.addAdditionalParam("sort", params.sort);
+    if (params.windowFrom) {
+      endpoint.addAdditionalParam("windowFrom", formatLocalDate(params.windowFrom));
+      endpoint.addAdditionalParam("windowTo", formatLocalDate(params.windowTo));
+    }
     return endpoint;
   }
 

@@ -7,6 +7,7 @@ import {
   EditorSheet,
   errorToast,
   FormDate,
+  FormDateTime,
   FormFieldWrapper,
   FormInput,
   FormSelect,
@@ -49,6 +50,7 @@ import { TaskService } from "../../data/TaskService";
 import { getTaskPrioritiesSelectOptions } from "../../lib/task.priority.options";
 import { dueDateAsLocal } from "../../utils/dueDate";
 import { getEisenhowerQuadrant } from "../../utils/getEisenhowerQuadrant";
+import { changeSlot, slotOf, TaskSlot } from "../../utils/taskSlot";
 import { EisenhowerIcon } from "../EisenhowerIcon";
 import { TaskDeleter } from "../forms/TaskDeleter";
 
@@ -78,7 +80,8 @@ function toRelatedIds(
 }
 
 export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
-  const { task, scope, setCurrentTask, taskEditorShown, setTaskEditorShown, hideTaskEditor } = useTaskContext();
+  const { task, scope, newTaskDefaults, setCurrentTask, taskEditorShown, setTaskEditorShown, hideTaskEditor } =
+    useTaskContext();
   const { currentUser, hasPermissionToModule } = useCurrentUserContext();
   const t = useTranslations();
   // A hook of the app: called on every render, unconditionally.
@@ -129,7 +132,9 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
       name: task?.name || "",
       completed: task?.completed || false,
       // The picker works in local time: hand it the due date's own calendar day at local midnight.
-      dueDate: task?.dueDate ? dueDateAsLocal(task.dueDate) : undefined,
+      dueDate: task?.dueDate ? dueDateAsLocal(task.dueDate) : newTaskDefaults?.dueDate,
+      startsAt: task?.startsAt,
+      endsAt: task?.endsAt,
       priority: task?.priority ?? undefined,
       content: task?.content ?? [],
       assignee: task
@@ -141,7 +146,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
           : undefined,
       related: related,
     };
-  }, [task, currentUser, scope, newTaskLinks]);
+  }, [task, currentUser, scope, newTaskLinks, newTaskDefaults]);
 
   const relatedSchema: Record<string, z.ZodTypeAny> = {};
   for (const relationship of relationships) {
@@ -153,11 +158,17 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     else relatedSchema[relationship.key] = entityObjectSchema.optional();
   }
 
+  // `FormDateTime` writes "" when it is cleared: any empty value is no date. The parameter's type gives the
+  // form its field type.
+  const slotDateSchema = z.preprocess((value: Date | undefined) => value || undefined, z.date().optional());
+
   const formSchema = z.object({
     id: z.uuidv4(),
     name: z.string().min(1, { message: t(`task.fields.name.error`) }),
     assignee: userObjectSchema.optional(),
     dueDate: z.date().optional(),
+    startsAt: slotDateSchema,
+    endsAt: slotDateSchema,
     priority: z.string().optional(),
     completed: z.boolean(),
     content: z.any().optional(),
@@ -169,10 +180,18 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     defaultValues: defaultValues,
   });
 
+  // The slot the two fields show. Kept here because `FormDateTime` writes a new value into the form before it
+  // calls `onChange`: read from the form, the previous pair would already be changed.
+  const slotRef = useRef<TaskSlot>(slotOf(task ?? {}));
+  const [endError, setEndError] = useState<boolean>(false);
+
   // Re-seed only when the edited task changes identity or the editor opens (a new task has no id), never on
   // every task change, so typing is never clobbered by an autosave pushing the task back.
   useEffect(() => {
-    form.reset(defaultValues);
+    // Each opening is a new task with its own id: the default values can be those of the task created before it.
+    form.reset({ ...defaultValues, id: task?.id ?? v4() });
+    slotRef.current = slotOf(defaultValues);
+    setEndError(false);
     setIsContentEmpty(!task?.content || (Array.isArray(task.content) && task.content.length === 0));
   }, [task?.id, taskEditorShown]);
 
@@ -201,12 +220,21 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     if (isTaskGoneError(error)) closeLostTask();
   };
 
+  /** The field saves that have not answered yet. Closing waits for them, so the view behind reads what they wrote. */
+  const runningSaves = useRef(new Set<Promise<unknown>>());
+  const tracked = <T,>(running: Promise<T>): Promise<T> => {
+    runningSaves.current.add(running);
+    const forget = () => void runningSaves.current.delete(running);
+    running.then(forget, forget);
+    return running;
+  };
+
   const flush = async () => {
     const changes = pending.current;
     pending.current = {};
     if (!task || (changes.name === undefined && changes.content === undefined)) return;
     try {
-      const updated = await TaskService.patch({ id: task.id, ...changes });
+      const updated = await tracked(TaskService.patch({ id: task.id, ...changes }));
       // Only a name change goes back into the context, so the notes editor is never re-seeded while typing.
       if (!updated || changes.name !== undefined) applySaved(updated);
     } catch (error) {
@@ -240,7 +268,33 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
   const updateDueDate = async (date?: Date) => {
     if (!task || !canEdit) return;
     try {
-      applySaved(await TaskService.patch({ id: task.id, dueDate: date ?? null }));
+      applySaved(await tracked(TaskService.patch({ id: task.id, dueDate: date ?? null })));
+    } catch (error) {
+      handleSaveError(error);
+    }
+  };
+
+  const updateSlot = (field: "startsAt" | "endsAt") => async (value?: Date) => {
+    if (!canEdit) return;
+    const { slot, endError: hasEndError } = changeSlot({
+      previous: slotRef.current,
+      field,
+      value,
+      endInError: endError,
+    });
+    slotRef.current = slot;
+    // A cleared field empties itself after this handler.
+    if (value || field !== "startsAt") form.setValue("startsAt", slot.startsAt);
+    if (value || field !== "endsAt") form.setValue("endsAt", slot.endsAt);
+    setEndError(hasEndError);
+    if (hasEndError) form.setError("endsAt", { message: t("task.fields.ends_at.error") });
+    else form.clearErrors("endsAt");
+
+    if (!task || hasEndError) return;
+    try {
+      applySaved(
+        await tracked(TaskService.patch({ id: task.id, startsAt: slot.startsAt ?? null, endsAt: slot.endsAt ?? null })),
+      );
     } catch (error) {
       handleSaveError(error);
     }
@@ -250,7 +304,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     if (!task || !canEdit) return;
     try {
       // An empty or null value clears it: Base UI Select can emit null.
-      applySaved(await TaskService.patch({ id: task.id, priority: (value || null) as TaskPriority | null }));
+      applySaved(await tracked(TaskService.patch({ id: task.id, priority: (value || null) as TaskPriority | null })));
     } catch (error) {
       handleSaveError(error);
     }
@@ -260,10 +314,10 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     if (!task || !canEdit) return;
     try {
       if (user) {
-        applySaved(await TaskService.changeAssignee({ taskId: task.id, assigneeId: user.id }));
+        applySaved(await tracked(TaskService.changeAssignee({ taskId: task.id, assigneeId: user.id })));
         return;
       }
-      await TaskService.clearAssignee({ taskId: task.id });
+      await tracked(TaskService.clearAssignee({ taskId: task.id }));
       // Clearing answers with no task: read it again. "Not found" means the user could see it only as assignee.
       applySaved(
         await TaskService.findOne({ id: task.id }).catch((error: unknown) => {
@@ -279,7 +333,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
   const toggleCompleted = async () => {
     if (!task || !canEdit) return;
     try {
-      applySaved(await TaskService.toggleComplete({ taskId: task.id, completed: !task.completed }));
+      applySaved(await tracked(TaskService.toggleComplete({ taskId: task.id, completed: !task.completed })));
     } catch (error) {
       handleSaveError(error);
     }
@@ -289,10 +343,12 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     if (!task || !canEdit) return;
     try {
       applySaved(
-        await TaskService.patchRelationships({
-          id: task.id,
-          related: toRelatedIds(relationships, form.getValues("related") as RelatedValues),
-        }),
+        await tracked(
+          TaskService.patchRelationships({
+            id: task.id,
+            related: toRelatedIds(relationships, form.getValues("related") as RelatedValues),
+          }),
+        ),
       );
     } catch (error) {
       if (isTaskGoneError(error)) await handleLinkNotFound(error);
@@ -345,6 +401,8 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
       content: isContentEmpty ? undefined : values.content,
       priority: (values.priority || undefined) as TaskPriority | undefined,
       dueDate: values.dueDate,
+      startsAt: values.startsAt,
+      endsAt: values.endsAt,
       assigneeId: values.assignee?.id,
       related: toRelatedIds(relationships, values.related as RelatedValues),
     });
@@ -359,6 +417,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
     if (!open) {
       save.cancel();
       await flush();
+      await Promise.allSettled(runningSaves.current);
     }
     setTaskEditorShown(open);
   };
@@ -469,6 +528,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
       <EditorSheet
         form={form}
         onSubmit={onSubmit}
+        onBeforeSubmit={() => !endError}
         // 06-blocknote "Dirty state inside EditorSheet": re-seed the notes' emptiness flag with the values.
         onReset={() => {
           setIsContentEmpty(!task?.content || (Array.isArray(task.content) && task.content.length === 0));
@@ -485,7 +545,7 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
         dialogOpen={taskEditorShown}
         onDialogOpenChange={onDialogOpenChange}
         size="lg"
-        disabled={!form.watch("name")?.trim() || missingRequired}
+        disabled={!form.watch("name")?.trim() || missingRequired || endError}
         actions={headerActions}
         renderFooter={task ? () => <TaskCommentEditor /> : undefined}
       >
@@ -535,6 +595,29 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
                 testId="task-editor-priority"
                 onChange={updatePriority}
               />
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-4 max-md:grid-cols-1">
+              <div data-testid="task-editor-starts-at">
+                <FormDateTime
+                  form={form}
+                  id="startsAt"
+                  name={t("task.fields.starts_at.label")}
+                  placeholder={t("task.fields.starts_at.placeholder")}
+                  allowEmpty
+                  onChange={updateSlot("startsAt")}
+                />
+              </div>
+              <div data-testid="task-editor-ends-at">
+                <FormDateTime
+                  form={form}
+                  id="endsAt"
+                  name={t("task.fields.ends_at.label")}
+                  placeholder={t("task.fields.ends_at.placeholder")}
+                  allowEmpty
+                  onChange={updateSlot("endsAt")}
+                />
+              </div>
             </div>
 
             {/* FormFieldWrapper owns the label (05-typography rule 7). The container is used directly, not through

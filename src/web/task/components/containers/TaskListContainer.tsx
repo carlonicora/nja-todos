@@ -9,6 +9,7 @@ import { TodosModules } from "../../../todos.modules";
 import { EisenhowerMatrixBoardTab } from "../EisenhowerMatrixBoard";
 import { TaskViewMode, TaskViewSwitcher } from "../filters/TaskViewSwitcher";
 import { TasksList } from "../lists/TasksList";
+import { TaskTimelineTab } from "../timeline/TaskTimeline";
 import type { TaskNameBadges } from "../../hooks/useTaskTableStructure";
 
 type TaskListContainerProps = {
@@ -23,7 +24,7 @@ type TaskListContainerProps = {
 
 export function TaskListContainer({ scope, user, nameBadges, embedded }: TaskListContainerProps) {
   const { hasPermissionToModule } = useCurrentUserContext();
-  const modes: TaskViewMode[] = user ? ["assigned", "created", "matrix"] : ["list", "matrix"];
+  const modes: TaskViewMode[] = user ? ["assigned", "created", "matrix", "timeline"] : ["list", "matrix", "timeline"];
   const viewParam = embedded ? "tasksView" : "tab";
   // The view parameter is read from `window.location` once on mount (same shape as useTaskOverdueParam),
   // so this component is not a Next search-params consumer and needs no <Suspense> above it.
@@ -63,6 +64,8 @@ export function TaskListContainer({ scope, user, nameBadges, embedded }: TaskLis
   return inContainer(
     mode === "matrix" ? (
       <EisenhowerMatrixBoardTab scope={scope} user={user} headerControl={switcher} />
+    ) : mode === "timeline" ? (
+      <TaskTimelineTab scope={scope} user={user} headerControl={switcher} />
     ) : (
       <TasksList
         key={mode}

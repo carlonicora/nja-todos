@@ -6,6 +6,8 @@ export enum TaskFields {
   owner = "owner",
   priority = "priority",
   dueDate = "dueDate",
+  startsAt = "startsAt",
+  endsAt = "endsAt",
 
   relationships = "relationships",
 

@@ -12,6 +12,8 @@ export interface TodosWebRelationshipConfig {
   immutable?: boolean;
   readOnly?: boolean;
   dtoKey?: string;
+  /** This link's records are projects: the timeline gives each one a row. */
+  project?: boolean;
   /** The text that names a linked record of this type. Default: its `name`. */
   label?: (entity: ApiDataInterface) => string;
 }
@@ -39,4 +41,9 @@ export function getTodosConfig(): TodosWebConfig {
   const config = (globalThis as unknown as Record<symbol, unknown>)[KEY] as TodosWebConfig | undefined;
   if (!config) throw new Error("nja-todos: configureTodos() was not called");
   return config;
+}
+
+/** The links whose records are projects, in the configured order. */
+export function getProjectRelationships(): TodosWebRelationshipConfig[] {
+  return getTodosConfig().relationships.filter((relationship) => relationship.project);
 }

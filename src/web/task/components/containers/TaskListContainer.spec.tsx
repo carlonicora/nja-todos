@@ -1,3 +1,4 @@
+import type { UserInterface } from "@carlonicora/nextjs-jsonapi/core";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +22,14 @@ vi.mock("../lists/TasksList", () => ({
 }));
 vi.mock("../EisenhowerMatrixBoard", () => ({
   EisenhowerMatrixBoardTab: (p: any) => <div data-testid="matrix">{p.headerControl}</div>,
+}));
+
+vi.mock("../timeline/TaskTimeline", () => ({
+  TaskTimelineTab: (p: any) => (
+    <div data-testid="timeline" data-scope={p.scope?.id ?? ""} data-user={p.user?.id ?? ""}>
+      {p.headerControl}
+    </div>
+  ),
 }));
 
 vi.mock("@carlonicora/nextjs-jsonapi/components", async (importOriginal) => {
@@ -47,6 +56,8 @@ vi.mock("@carlonicora/nextjs-jsonapi/core", async (importOriginal) => {
 });
 
 import { TaskListContainer } from "./TaskListContainer";
+
+const user = { id: "u1" } as unknown as UserInterface;
 
 describe("TaskListContainer", () => {
   let initialAddress: string;
@@ -83,7 +94,7 @@ describe("TaskListContainer", () => {
   });
 
   it("user: shows assigned, created and matrix", () => {
-    render(<TaskListContainer user={{ id: "u1" } as any} />);
+    render(<TaskListContainer user={user} />);
 
     expect(screen.getByTestId("task-view-assigned")).toBeInTheDocument();
     expect(screen.getByTestId("task-view-created")).toBeInTheDocument();
@@ -122,6 +133,48 @@ describe("TaskListContainer", () => {
     render(<TaskListContainer scope={{ key: "order", id: "o1" }} embedded />);
 
     expect(screen.getByTestId("matrix")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["user", { user }, ["assigned", "created", "matrix", "timeline"]],
+    ["scoped", { scope: { key: "campaign", id: "c1" } }, ["list", "matrix", "timeline"]],
+  ])("%s: the timeline is the last view", (_name, props, modes) => {
+    render(<TaskListContainer {...props} />);
+
+    const entries = screen.getAllByTestId(/^task-view-/).map((entry) => entry.getAttribute("data-testid"));
+    expect(entries).toEqual(modes.map((mode) => `task-view-${mode}`));
+  });
+
+  it("scoped: ?tab=timeline opens the timeline with the scope and the switcher", () => {
+    window.history.replaceState(null, "", "/tasks?tab=timeline");
+
+    render(<TaskListContainer scope={{ key: "campaign", id: "c1" }} />);
+
+    const timeline = screen.getByTestId("timeline");
+    expect(timeline.getAttribute("data-scope")).toBe("c1");
+    expect(timeline).toContainElement(screen.getByTestId("task-view-timeline"));
+    expect(screen.queryByTestId("tasks-list")).not.toBeInTheDocument();
+  });
+
+  it("user: switching to the timeline passes the user and writes ?tab", () => {
+    render(<TaskListContainer user={user} />);
+
+    fireEvent.click(screen.getByTestId("task-view-timeline"));
+
+    expect(screen.getByTestId("timeline").getAttribute("data-user")).toBe("u1");
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("timeline");
+  });
+
+  it("embedded: ?tasksView=timeline opens the timeline, and switching writes ?tasksView", () => {
+    window.history.replaceState(null, "", "/orders/o1?section=tasks&tasksView=timeline");
+
+    render(<TaskListContainer scope={{ key: "order", id: "o1" }} embedded />);
+    expect(screen.getByTestId("timeline").getAttribute("data-scope")).toBe("o1");
+
+    fireEvent.click(screen.getByTestId("task-view-list"));
+    fireEvent.click(screen.getByTestId("task-view-timeline"));
+
+    expect(window.location.search).toBe("?section=tasks&tasksView=timeline");
   });
 
   it("without read permission nothing renders", () => {

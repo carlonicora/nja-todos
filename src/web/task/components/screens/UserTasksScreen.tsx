@@ -11,8 +11,8 @@ function UserTaskDeepLink(): null {
   return null;
 }
 
-/** The current user's tasks across every linked record: views "Assigned", "Created" and "Matrix", the
- *  editor and `?task=<id>`. Unscoped, so a new task's links are picked with the selectors the app injected
+/** The current user's tasks across every linked record: views "Assigned", "Created", "Matrix" and
+ *  "Timeline", the editor and `?task=<id>`. Unscoped, so a new task's links are picked with the selectors the app injected
  *  through `configureTodosUi({ selectors })`. Renders nothing without a current user. */
 export function UserTasksScreen() {
   const { currentUser } = useCurrentUserContext();

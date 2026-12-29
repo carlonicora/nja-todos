@@ -65,6 +65,26 @@ const withRel = (rels: Record<string, any>) => {
 describe("buildTaskDtos", () => {
   const { TaskPostDTO, TaskPutDTO, TaskPatchDTO, TaskRelationshipsPatchDTO } = buildTaskDtos(config);
 
+  describe("the planned slot", () => {
+    it.each([
+      ["TaskPostDTO", TaskPostDTO],
+      ["TaskPutDTO", TaskPutDTO],
+      ["TaskPatchDTO", TaskPatchDTO],
+    ])("%s keeps startsAt and endsAt and validates them as dates", async (_name, Cls) => {
+      for (const field of ["startsAt", "endsAt"]) {
+        const valid = withAttr({ [field]: "2026-12-07T09:00:00.000Z" });
+        expect(await check(Cls, valid)).toHaveLength(0);
+        expect(strip(Cls, valid).data.attributes[field]).toBe("2026-12-07T09:00:00.000Z");
+        expect((await check(Cls, withAttr({ [field]: "tomorrow" }))).length).toBeGreaterThan(0);
+      }
+    });
+
+    it("PATCH lets null clear either end", async () => {
+      expect(await check(TaskPatchDTO, withAttr({ startsAt: null }))).toHaveLength(0);
+      expect(await check(TaskPatchDTO, withAttr({ endsAt: null }))).toHaveLength(0);
+    });
+  });
+
   describe("TaskPostDTO", () => {
     it("accepts a valid body", async () => {
       expect(await check(TaskPostDTO, ok())).toHaveLength(0);

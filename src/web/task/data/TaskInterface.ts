@@ -7,6 +7,8 @@ export type TaskInput = {
   content?: any;
   priority?: TaskPriority | null;
   dueDate?: Date | null;
+  startsAt?: Date | null;
+  endsAt?: Date | null;
   completed?: boolean;
   assigneeId?: string;
   /** Linked record ids, by relationship key. */
@@ -21,6 +23,8 @@ export interface TaskInterface extends ApiDataInterface {
   get content(): any;
   get priority(): TaskPriority | undefined;
   get dueDate(): Date | undefined;
+  get startsAt(): Date | undefined;
+  get endsAt(): Date | undefined;
   get completed(): boolean;
   get creator(): UserInterface | undefined;
   get assignee(): UserInterface | undefined;

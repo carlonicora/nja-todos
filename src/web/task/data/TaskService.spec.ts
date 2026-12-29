@@ -91,6 +91,29 @@ describe("TaskService", () => {
     expectCall({ method: HttpMethod.GET, endpoint: "users/u1/tasks" });
   });
 
+  it("every list read sends the window as local calendar dates", async () => {
+    const window = { windowFrom: new Date(2026, 11, 4), windowTo: new Date(2027, 0, 14) };
+    const query = "windowFrom=2026-12-04&windowTo=2027-01-14";
+    await TaskService.findMany(window);
+    expectCall({ endpoint: `tasks?${query}` });
+    await TaskService.findManyByUser({ userId: "u1", ...window });
+    expectCall({ endpoint: `users/u1/tasks?${query}` });
+    await TaskService.findManyByRelated({ key: "campaign", id: "c1", ...window });
+    expectCall({ endpoint: `campaigns/c1/tasks?${query}` });
+  });
+
+  it("no list read sends a window it was not given", async () => {
+    await TaskService.findMany({ search: "x" });
+    await TaskService.findManyByUser({ userId: "u1", search: "x" });
+    await TaskService.findManyByRelated({ key: "campaign", id: "c1", search: "x" });
+    expect(callApi.mock.calls).toHaveLength(3);
+    for (const call of callApi.mock.calls) {
+      const { endpoint } = call[0] as { endpoint: string };
+      expect(endpoint).not.toContain("windowFrom");
+      expect(endpoint).not.toContain("windowTo");
+    }
+  });
+
   it("create posts the input", async () => {
     const input = { id: "t1", name: "Call" };
     await TaskService.create(input);

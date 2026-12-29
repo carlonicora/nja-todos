@@ -32,7 +32,7 @@ export const DOCUMENTED_OPTIONS = {
   ],
   apiDecorators: ["controller", "routes", "relatedList"],
   webConfig: ["relationships", "taskPath", "pageUrl"],
-  webRelationship: ["key", "module", "cardinality", "required", "immutable", "readOnly", "dtoKey", "label"],
+  webRelationship: ["key", "module", "cardinality", "required", "immutable", "readOnly", "dtoKey", "label", "project"],
   webUi: ["selectors", "useEditorProps", "linkPicker"],
   webTaskModule: ["feature", "pageUrl"],
   webTaskCommentModule: ["feature"],
