@@ -17,6 +17,7 @@ import { projectMeta } from "src/features/project/entities/project.meta";
         },
       ],
       taskPath: (task) => `/tasks?task=${task.id}`,
+      timeline: true,
       decorators: {
         task: { controller: [ModuleACL({ module: TODOS_MODULE_IDS.Task })] },
         comment: { controller: [ModuleACL({ module: TODOS_MODULE_IDS.TaskComment })] },

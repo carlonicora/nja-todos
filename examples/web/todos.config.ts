@@ -16,4 +16,5 @@ configureTodos({
   ],
   taskPath: (task) => `/projects/${task.related("project")?.id}/tasks?task=${task.id}`,
   pageUrl: "/tasks",
+  timeline: true,
 });

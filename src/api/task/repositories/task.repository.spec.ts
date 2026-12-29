@@ -77,8 +77,8 @@ describe("TaskRepository", () => {
   let cls: Mocked<Pick<ClsService, "get">>;
   let security: Mocked<Pick<SecurityService, "userHasAccess" | "recordAccess" | "recordAccessApplies" | "runAsSystem">>;
 
-  const build = (relationships: TodosRelationshipConfig[]) => {
-    const config: TodosModuleConfig = { relationships, taskPath: () => "/x" };
+  const build = (relationships: TodosRelationshipConfig[], timeline = true) => {
+    const config: TodosModuleConfig = { relationships, taskPath: () => "/x", timeline };
     const descriptor = buildTaskDescriptor(config);
     const repo = new TaskRepository(neo4j as any, security as any, cls as any, descriptor, config);
     return { repo, descriptor, config };
@@ -288,6 +288,15 @@ describe("TaskRepository", () => {
     await repo.onModuleInit();
     const queries = neo4j.writeOne.mock.calls.map(([call]) => call.query);
     expect(queries).toContain("CREATE INDEX task_starts_at IF NOT EXISTS FOR (task:Task) ON (task.startsAt)");
+    expect(queries).toContain("CREATE INDEX task_due_date IF NOT EXISTS FOR (task:Task) ON (task.dueDate)");
+  });
+
+  it("onModuleInit does not index the start without the timeline", async () => {
+    const { repo } = build([project], false);
+    Object.assign(neo4j, { read: vi.fn().mockResolvedValue({ records: [] }) });
+    await repo.onModuleInit();
+    const queries = neo4j.writeOne.mock.calls.map(([call]) => call.query);
+    expect(queries.filter((query) => query.includes("startsAt"))).toEqual([]);
     expect(queries).toContain("CREATE INDEX task_due_date IF NOT EXISTS FOR (task:Task) ON (task.dueDate)");
   });
 

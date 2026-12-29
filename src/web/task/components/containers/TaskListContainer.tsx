@@ -4,7 +4,7 @@ import { RoundPageContainer } from "@carlonicora/nextjs-jsonapi/components";
 import { useCurrentUserContext } from "@carlonicora/nextjs-jsonapi/contexts";
 import { Action, UserInterface } from "@carlonicora/nextjs-jsonapi/core";
 import { ReactNode, useEffect, useState } from "react";
-import { TaskScope } from "../../../config/todos.config";
+import { getTodosConfig, TaskScope } from "../../../config/todos.config";
 import { TodosModules } from "../../../todos.modules";
 import { EisenhowerMatrixBoardTab } from "../EisenhowerMatrixBoard";
 import { TaskViewMode, TaskViewSwitcher } from "../filters/TaskViewSwitcher";
@@ -24,7 +24,8 @@ type TaskListContainerProps = {
 
 export function TaskListContainer({ scope, user, nameBadges, embedded }: TaskListContainerProps) {
   const { hasPermissionToModule } = useCurrentUserContext();
-  const modes: TaskViewMode[] = user ? ["assigned", "created", "matrix", "timeline"] : ["list", "matrix", "timeline"];
+  const modes: TaskViewMode[] = user ? ["assigned", "created", "matrix"] : ["list", "matrix"];
+  if (getTodosConfig().timeline) modes.push("timeline");
   const viewParam = embedded ? "tasksView" : "tab";
   // The view parameter is read from `window.location` once on mount (same shape as useTaskOverdueParam),
   // so this component is not a Next search-params consumer and needs no <Suspense> above it.

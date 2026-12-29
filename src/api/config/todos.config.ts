@@ -38,6 +38,9 @@ export interface TodosControllerDecorators {
 export interface TodosModuleConfig {
   relationships: TodosRelationshipConfig[];
   taskPath: (task: Task) => string; // path inside the app, starts with "/"
+  /** Tasks have a planned start and end, for the web Timeline view. Default false: a task has neither field, and a
+   *  request that sends one, or a date window, is refused. Set it as on the web. */
+  timeline?: boolean;
   catalogue?: { task: string; comment: string }; // graph-catalogue descriptions
   decorators?: { task?: TodosControllerDecorators; comment?: TodosControllerDecorators };
   imports?: Array<Type<unknown> | DynamicModule | ForwardReference>;

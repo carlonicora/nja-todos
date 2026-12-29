@@ -212,9 +212,10 @@ export class TaskRepository extends AbstractRepository<Task, Record<string, Rela
     await this.neo4j.writeOne({
       query: `CREATE INDEX task_completed IF NOT EXISTS FOR (${taskMeta.nodeName}:${taskMeta.labelName}) ON (${taskMeta.nodeName}.completed)`,
     });
-    await this.neo4j.writeOne({
-      query: `CREATE INDEX task_starts_at IF NOT EXISTS FOR (${taskMeta.nodeName}:${taskMeta.labelName}) ON (${taskMeta.nodeName}.startsAt)`,
-    });
+    if (this.config.timeline)
+      await this.neo4j.writeOne({
+        query: `CREATE INDEX task_starts_at IF NOT EXISTS FOR (${taskMeta.nodeName}:${taskMeta.labelName}) ON (${taskMeta.nodeName}.startsAt)`,
+      });
     await this.neo4j.writeOne({
       query: `CREATE INDEX task_due_date IF NOT EXISTS FOR (${taskMeta.nodeName}:${taskMeta.labelName}) ON (${taskMeta.nodeName}.dueDate)`,
     });

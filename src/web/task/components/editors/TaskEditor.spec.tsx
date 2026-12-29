@@ -865,7 +865,19 @@ describe("TaskEditor", () => {
       fireEvent.change(await screen.findByTestId("task-editor-name"), { target: { value: "Fresh" } });
     }
 
+    it("without the timeline option there are no Start and End fields, and a task is saved without them", async () => {
+      configure();
+      await openNewTask();
+      expect(screen.getByTestId("task-editor-priority")).toBeInTheDocument();
+      expect(screen.queryByTestId("task-editor-starts-at")).toBeNull();
+      expect(screen.queryByTestId("task-editor-ends-at")).toBeNull();
+      await submit();
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+      expect(mocks.create.mock.calls[0][0]).toMatchObject({ name: "Fresh", startsAt: undefined, endsAt: undefined });
+    });
+
     beforeEach(() => {
+      configure({ timeline: true });
       for (const id of Object.keys(dateTimeFields)) delete dateTimeFields[id];
       mocks.hasPermission.mockReturnValue(true);
       mocks.patch.mockImplementation(async (changes: object) => ({ ...slotTask, ...changes }));

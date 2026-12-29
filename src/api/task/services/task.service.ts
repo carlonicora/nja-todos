@@ -96,16 +96,6 @@ const isCalendarDate = (value: unknown): value is string => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
 
-/** The timeline's date window, from the request's query string: both `YYYY-MM-DD` or neither (spec §6). */
-const listWindow = (params: TaskListQuery): TaskWindow => {
-  const windowFrom: unknown = params.query?.windowFrom;
-  const windowTo: unknown = params.query?.windowTo;
-  if (windowFrom === undefined && windowTo === undefined) return {};
-  if (!isCalendarDate(windowFrom) || !isCalendarDate(windowTo) || windowTo < windowFrom)
-    throw new BadRequestException("windowFrom and windowTo must both be dates, in order");
-  return { windowFrom, windowTo };
-};
-
 /** A link the user may send whose records are filtered by the reader's own access. */
 const isWritableRecordLink = (entry: TodosRelationshipConfig): boolean =>
   entry.access === "record" && !entry.readOnly && !entry.immutable;
@@ -123,6 +113,8 @@ function assertSlot(slot: { startsAt?: unknown; endsAt?: unknown }): void {
   if (hasStart && !(isoInstant(slot.endsAt) > isoInstant(slot.startsAt)))
     throw new BadRequestException("The end must be after the start");
 }
+
+const TIMELINE_OFF = "Start, end and date window need the timeline option of nja-todos, which is off in this app";
 
 /**
  * Tasks. Every read and write loads the task with TaskRepository.findTask, which applies the read
@@ -150,6 +142,25 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
     super(jsonApiService, taskRepository, clsService, descriptor.model);
   }
 
+  /** The timeline's date window, from the request's query string: both `YYYY-MM-DD` or neither (spec §6). */
+  private listWindow(params: TaskListQuery): TaskWindow {
+    const windowFrom: unknown = params.query?.windowFrom;
+    const windowTo: unknown = params.query?.windowTo;
+    if (windowFrom === undefined && windowTo === undefined) return {};
+    if (!this.config.timeline) throw new BadRequestException(TIMELINE_OFF);
+    if (!isCalendarDate(windowFrom) || !isCalendarDate(windowTo) || windowTo < windowFrom)
+      throw new BadRequestException("windowFrom and windowTo must both be dates, in order");
+    return { windowFrom, windowTo };
+  }
+
+  /** Without the timeline a task has no slot. A sent one is refused: the descriptor would drop it, and the save would
+   *  look as if it had been stored. */
+  private assertSlotAllowed(data: JsonApiDTOData): void {
+    if (this.config.timeline) return;
+    if ((data.attributes?.startsAt ?? null) !== null || (data.attributes?.endsAt ?? null) !== null)
+      throw new BadRequestException(TIMELINE_OFF);
+  }
+
   /** GET tasks. Reached through createCrudHandlers' findAll, so the filters may come in `query`. */
   async find(params: TaskListQuery): Promise<JsonApiListDocument> {
     const orderByFields = this.parseSort(params.sort, TASK_SORT_ALLOW);
@@ -159,7 +170,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
       await this.taskRepository.findFiltered({
         fetchAll: params.fetchAll,
         ...listFilters(params),
-        ...listWindow(params),
+        ...this.listWindow(params),
         term: params.term,
         orderByFields,
         cursor: paginator.generateCursor(),
@@ -179,7 +190,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
         fetchAll: params.fetchAll,
         filterPriority: params.filterPriority,
         completedFilter: params.completedFilter,
-        ...listWindow(params),
+        ...this.listWindow(params),
         term: params.term,
         orderByFields,
         cursor: paginator.generateCursor(),
@@ -199,7 +210,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
         fetchAll: params.fetchAll,
         filterPriority: params.filterPriority,
         completedFilter: params.completedFilter,
-        ...listWindow(params),
+        ...this.listWindow(params),
         term: params.term,
         orderByFields,
         cursor: paginator.generateCursor(),
@@ -285,6 +296,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
 
   async createFromDTO(params: { data: JsonApiDTOData }): Promise<JsonApiSingleDocument> {
     await this.assertMayReadTasks();
+    this.assertSlotAllowed(params.data);
     const repoParams = this.mapDTOToParams(params.data, "create");
     assertSlot({ startsAt: repoParams.startsAt, endsAt: repoParams.endsAt });
     for (const entry of this.writableRecordLinks())
@@ -318,6 +330,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
   async putFromDTO(params: { data: JsonApiDTOData }): Promise<JsonApiSingleDocument> {
     const { visible, stored: previous } = await this.loadForWrite(params.data.id);
     this.assertImmutableLinksUnchanged(previous, params.data);
+    this.assertSlotAllowed(params.data);
     const repoParams = this.mapDTOToParams(params.data, "put");
     assertSlot({ startsAt: repoParams.startsAt, endsAt: repoParams.endsAt });
     // A full update clears the notes it does not send. The library keeps an absent (or undefined)
@@ -344,6 +357,7 @@ export class TaskService extends AbstractService<Task, Record<string, Relationsh
   async patchFromDTO(params: { data: JsonApiDTOData }): Promise<JsonApiSingleDocument> {
     const { visible, stored: previous } = await this.loadForWrite(params.data.id);
     const { completed, ...repoParams } = this.mapDTOToPatchParams(params.data);
+    this.assertSlotAllowed(params.data);
     // The repository leaves an undefined value as stored, so it is checked as stored; null clears.
     assertSlot({
       startsAt: repoParams.startsAt === undefined ? previous.startsAt : repoParams.startsAt,

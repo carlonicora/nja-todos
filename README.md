@@ -167,6 +167,7 @@ const projectMember = [UseGuards(ProjectMemberGuard)];
     TodosModule.forRoot({
       relationships: todosRelationships,
       taskPath: (task) => `/projects/${(task.project as Project).id}/tasks?task=${task.id}`,
+      timeline: true,
       catalogue: {
         task: "A to-do item of a project, with an assignee, a due date and a priority.",
         comment: "A comment written on a task.",
@@ -199,6 +200,7 @@ export class FeaturesModule {}
 |---|---|---|---|
 | `relationships` | `TodosRelationshipConfig[]` | required | the app entities a task links to, one entry per link (next table) |
 | `taskPath` | `(task: Task) => string` | required | path inside the app, starting with `/`, that opens a task. Links are properties named by their key (`task.project`). The in-app notification keeps the path; emails and push prepend the app URL from the library's app configuration |
+| `timeline` | `boolean` | `false` | tasks have a planned start and end, for the Timeline view. Set the same value on the web. See "Turn the timeline on" |
 | `catalogue` | `{ task: string; comment: string }` | none | descriptions for the graph catalogue. Without them neither entity enters it |
 | `decorators` | `{ task?: TodosControllerDecorators; comment?: TodosControllerDecorators }` | none | guards and decorators the app attaches (see Guards and decorators) |
 | `imports` | `Array<Type<unknown> \| DynamicModule \| ForwardReference>` | `[]` | modules the attached guards need, and the module that exports `UserService`: the library `UserModule`, or the app's own user module when it replaces it. The package does not import `UserModule` itself; without a `UserService` the app does not boot |
@@ -363,7 +365,7 @@ Writing the notes needs only the permission of the route, Create or Update on Ta
 
 List filters: `search`; `completedFilter`, absent for open tasks, or `completed`, `overdue`, `all`; `filterPriority`; `sort`; `windowFrom` and `windowTo`. Every route carries `JwtAuthGuard`. A write invalidates the cached task lists and the cached copy of each linked entity.
 
-`windowFrom` and `windowTo` are dates (`YYYY-MM-DD`). Send both or neither; one alone, a malformed date, or a `windowTo` before `windowFrom` is refused with 400. With them, a list returns only the tasks whose start-to-end slot overlaps those dates and, among tasks with no slot, those whose due date is inside them. The slot test is one day wider on each side, because the API does not know the browser's time zone.
+`windowFrom` and `windowTo` need `timeline: true` and are dates (`YYYY-MM-DD`). Send both or neither; one alone, a malformed date, or a `windowTo` before `windowFrom` is refused with 400. With them, a list returns only the tasks whose start-to-end slot overlaps those dates and, among tasks with no slot, those whose due date is inside them. The slot test is one day wider on each side, because the API does not know the browser's time zone.
 
 ### Module ids, seed migration and permissions
 
@@ -424,7 +426,7 @@ Code of the app that walks the graph by a fixed list of edge types (cascade dele
 | `content` | BlockNote JSON | the notes |
 | `priority` | `TaskPriority` | the priority |
 | `dueDate` | calendar date | the deadline |
-| `startsAt`, `endsAt` | instants | the planned slot. Both are set or neither is, and the end is after the start; anything else is refused with 400 |
+| `startsAt`, `endsAt` | instants | the planned slot, only with `timeline: true`. Both are set or neither is, and the end is after the start; anything else is refused with 400 |
 | `completed` | boolean | whether the task is done |
 
 The slot and the due date are independent. Overdue and the matrix read only the due date.
@@ -592,6 +594,7 @@ configureTodos({
   ],
   taskPath: (task) => `/projects/${task.related("project")?.id}/tasks?task=${task.id}`,
   pageUrl: "/tasks",
+  timeline: true,
 });
 ```
 
@@ -602,6 +605,7 @@ configureTodos({
 | `relationships` | `TodosWebRelationshipConfig[]` | required | the same links as on the API, by the same keys |
 | `taskPath` | `(task: TaskInterface) => string \| undefined` | none | path that opens a task. Without it, or when it returns `undefined` for a task, the editor shows no "Copy link" |
 | `pageUrl` | `string` | none | the standalone tasks page. With it, deleting a task from an editor with no `scope` returns to that page; an editor opened on a record's page (with `scope`) stays where it is. With it, the unscoped page also gets the Tasks breadcrumb and title; a scoped page keeps its record page's breadcrumb and title. Without it the package renders no link to a module page (no breadcrumb, no redirect after delete) |
+| `timeline` | `boolean` | `false` | shows the Timeline view and the Start and End fields of the editor. Set the same value on the API |
 
 Each entry of `relationships`:
 
@@ -682,7 +686,7 @@ Labels use the ICU plural form `{count, plural, =1 {…} other {…}}`.
 
 ### Mount a page
 
-**A page of tasks linked to one entity.** Render it from the app's page for that entity, the way the app renders its other screens. Its views are "Tasks", "Matrix" and "Timeline". A new task gets the page's entity prefilled and its selector hidden.
+**A page of tasks linked to one entity.** Render it from the app's page for that entity, the way the app renders its other screens. Its views are "Tasks", "Matrix" and, with `timeline: true`, "Timeline". A new task gets the page's entity prefilled and its selector hidden.
 
 <!-- example: examples/web/ProjectTasksScreen.tsx -->
 ```tsx
@@ -711,7 +715,7 @@ export function ProjectTasksScreen({ projectId }: { projectId: string }) {
 
 **Inside a record's page, such as a tab.** Render `RecordTasks` with the record as `scope`: `<RecordTasks scope={{ key: "project", id }} />`. It holds the list, the matrix, the timeline, the editor and the `?task=<id>` link, with no page container of its own, and links a new task to the record. Its view is kept in the address as `?tasksView=list`, `?tasksView=matrix` or `?tasksView=timeline`, so the page's own `?tab=` is left alone. It renders nothing for a user without Read on Tasks.
 
-**A standalone page of the current user's tasks.** Render `UserTasksScreen` from the app's page (here `/tasks`). Its views are "Assigned", "Created", "Matrix" and "Timeline", and it opens `?task=<id>`. Set `pageUrl` in `configureTodos` and in `TaskModule`.
+**A standalone page of the current user's tasks.** Render `UserTasksScreen` from the app's page (here `/tasks`). Its views are "Assigned", "Created", "Matrix" and, with `timeline: true`, "Timeline". It opens `?task=<id>`. Set `pageUrl` in `configureTodos` and in `TaskModule`.
 
 <!-- example: examples/web/TasksPage.tsx -->
 ```tsx
@@ -726,15 +730,21 @@ The page has no scope, so a new task's links are picked in the editor with the s
 
 `useTaskDeepLink` must run inside `TaskProvider`.
 
+**Turn the timeline on.** The timeline is off by default. Set `timeline: true` in both `TodosModule.forRoot` and `configureTodos` to get the Timeline view and a task's start and end. With it off:
+
+- the web shows neither the view nor the Start and End fields, and `?tab=timeline` opens the first view;
+- a task has no `startsAt` and no `endsAt` in the API, and the assistant does not know them. A request that sends either, or `windowFrom` and `windowTo`, is refused with 400;
+- nothing stored is deleted. Slots saved while it was on come back when it is on again.
+
 **The Timeline view.** It shows tasks as bars across two weeks, six weeks or six months. A task with a start and an end covers the days between them. A task with only a due date is a one-day bar on that date, and a task with neither is not shown. A user with write permission on Tasks can drag a bar with a mouse or a pen to change its dates. Rows come from the links flagged `project: true` in `configureTodos`: one group per flagged link, one row per record, and a "No project" row for the tasks linked to none. A task linked to two projects is in both rows. With no link flagged, or on the page of a record whose own link is flagged, the view shows one row with all the tasks.
 
 | Component or hook | Props |
 |---|---|
 | `TaskProvider` | `{ children: ReactNode; scope?: TaskScope }`. `scope` prefills the link of a new task |
-| `TaskListContainer` | `{ scope?: TaskScope; user?: UserInterface; nameBadges?: TaskNameBadges; embedded?: boolean }`. With `scope`, views "list", "matrix" and "timeline"; with `user`, "assigned", "created", "matrix" and "timeline". `nameBadges` (`(task: TaskInterface) => ReactNode`) renders extra badges after each task name in the list. `embedded` drops the page container and keeps the view in `?tasksView=` instead of `?tab=` |
+| `TaskListContainer` | `{ scope?: TaskScope; user?: UserInterface; nameBadges?: TaskNameBadges; embedded?: boolean }`. With `scope`, views "list" and "matrix"; with `user`, "assigned", "created" and "matrix"; "timeline" is added to both with `timeline: true`. `nameBadges` (`(task: TaskInterface) => ReactNode`) renders extra badges after each task name in the list. `embedded` drops the page container and keeps the view in `?tasksView=` instead of `?tab=` |
 | `TasksList` | `{ scope?: TaskScope; user?: UserInterface; type?: "assigned" \| "created"; headerControl?: ReactNode; limit?: number; fullWidth?: boolean; nameBadges?: TaskNameBadges }` |
 | `EisenhowerMatrixBoardTab` | `{ scope?: TaskScope; user?: UserInterface; headerControl?: ReactNode }` |
-| `TaskTimelineTab` | `{ scope?: TaskScope; user?: UserInterface; headerControl?: ReactNode }` |
+| `TaskTimelineTab` | `{ scope?: TaskScope; user?: UserInterface; headerControl?: ReactNode }`. Needs `timeline: true` on the API |
 | `TaskCreateButton` | `{ defaults?: NewTaskDefaults \| (() => NewTaskDefaults) }`. `defaults.dueDate` prefills the due date of the new task; a function is asked at the click |
 | `TaskEditor` | `{ extraTabs?: Array<{ key: string; label: string; content: (task: TaskInterface) => ReactNode }> }`. `extraTabs` adds tabs after "Comments" |
 | `RecordTasks` | `{ scope: TaskScope; nameBadges?: TaskNameBadges }`. The tasks of one record, for use inside its page |
@@ -910,6 +920,7 @@ import { projectMeta } from "src/features/project/entities/project.meta";
         },
       ],
       taskPath: (task) => `/tasks?task=${task.id}`,
+      timeline: true,
       decorators: {
         task: { controller: [ModuleACL({ module: TODOS_MODULE_IDS.Task })] },
         comment: { controller: [ModuleACL({ module: TODOS_MODULE_IDS.TaskComment })] },
@@ -934,6 +945,7 @@ configureTodos({
   relationships: [{ key: "project", module: () => Modules.Project, cardinality: "one", project: true }],
   taskPath: (task) => `/tasks?task=${task.id}`,
   pageUrl: "/tasks",
+  timeline: true,
 });
 ```
 

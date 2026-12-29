@@ -28,6 +28,8 @@ export interface TodosWebConfig {
   /** The app path of a task's page. Undefined (no function, or no path for this task) hides "copy link". */
   taskPath?: (task: TaskInterface) => string | undefined;
   pageUrl?: string;
+  /** Shows the Timeline view and the Start and End fields of the editor. Default false. Set it as on the API. */
+  timeline?: boolean;
 }
 
 // Stored on globalThis so the CommonJS and ESM builds of the package share one configuration.

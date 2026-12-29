@@ -13,6 +13,7 @@ const projectMember = [UseGuards(ProjectMemberGuard)];
     TodosModule.forRoot({
       relationships: todosRelationships,
       taskPath: (task) => `/projects/${(task.project as Project).id}/tasks?task=${task.id}`,
+      timeline: true,
       catalogue: {
         task: "A to-do item of a project, with an assignee, a due date and a priority.",
         comment: "A comment written on a task.",

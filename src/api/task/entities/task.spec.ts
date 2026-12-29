@@ -44,8 +44,17 @@ describe("buildTaskDescriptor", () => {
     expect(entityTenancyRegistry.get("Task")).toBeDefined();
   });
 
+  it("has no planned slot unless the timeline is on", () => {
+    for (const config of [base, { ...base, timeline: false }]) {
+      const { fieldNames } = buildTaskDescriptor(config);
+      expect(fieldNames).toContain("dueDate");
+      expect(fieldNames).not.toContain("startsAt");
+      expect(fieldNames).not.toContain("endsAt");
+    }
+  });
+
   it("declares the fixed fields", () => {
-    const descriptor = buildTaskDescriptor(base);
+    const descriptor = buildTaskDescriptor({ ...base, timeline: true });
     expect(descriptor.fields).toMatchObject({
       name: { type: "string", required: true, sortable: true },
       content: { type: "string", kind: { type: "richtext" } },
@@ -59,7 +68,7 @@ describe("buildTaskDescriptor", () => {
   });
 
   it("describes the two ends of the planned slot in the catalogue", () => {
-    const { fields } = buildTaskDescriptor({ ...base, catalogue: { task: "T", comment: "C" } });
+    const { fields } = buildTaskDescriptor({ ...base, timeline: true, catalogue: { task: "T", comment: "C" } });
     expect(fields.startsAt.description).toMatch(/endsAt/);
     expect(fields.endsAt.description).toMatch(/startsAt/);
   });

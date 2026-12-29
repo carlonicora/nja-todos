@@ -55,6 +55,7 @@ vi.mock("@carlonicora/nextjs-jsonapi/core", async (importOriginal) => {
   return { ...actual, Modules: { Task: { name: "tasks" }, TaskComment: { name: "taskcomments" } } };
 });
 
+import { configureTodos } from "../../../config/todos.config";
 import { TaskListContainer } from "./TaskListContainer";
 
 const user = { id: "u1" } as unknown as UserInterface;
@@ -65,6 +66,8 @@ describe("TaskListContainer", () => {
   beforeEach(() => {
     initialAddress = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     mocks.canRead = true;
+    vi.stubGlobal(Symbol.for("nja-todos.config") as unknown as string, undefined);
+    configureTodos({ relationships: [], timeline: true });
   });
 
   // The address is shared by every test in the worker: put it back so nothing leaks.
@@ -144,6 +147,23 @@ describe("TaskListContainer", () => {
     const entries = screen.getAllByTestId(/^task-view-/).map((entry) => entry.getAttribute("data-testid"));
     expect(entries).toEqual(modes.map((mode) => `task-view-${mode}`));
   });
+
+  it.each([
+    ["user", { user }, ["assigned", "created", "matrix"]],
+    ["scoped", { scope: { key: "campaign", id: "c1" } }, ["list", "matrix"]],
+  ])(
+    "%s: without the timeline option there is no such view, and its address opens the first one",
+    (_name, props, modes) => {
+      configureTodos({ relationships: [] });
+      window.history.replaceState(null, "", "/tasks?tab=timeline");
+      render(<TaskListContainer {...props} />);
+
+      const entries = screen.getAllByTestId(/^task-view-/).map((entry) => entry.getAttribute("data-testid"));
+      expect(entries).toEqual(modes.map((mode) => `task-view-${mode}`));
+      expect(screen.queryByTestId("timeline")).not.toBeInTheDocument();
+      expect(screen.getByTestId("tasks-list")).toBeInTheDocument();
+    },
+  );
 
   it("scoped: ?tab=timeline opens the timeline with the scope and the switcher", () => {
     window.history.replaceState(null, "", "/tasks?tab=timeline");

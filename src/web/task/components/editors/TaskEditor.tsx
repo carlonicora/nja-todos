@@ -597,28 +597,30 @@ export function TaskEditor({ extraTabs, newTaskLinks }: TaskEditorProps) {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-x-4 max-md:grid-cols-1">
-              <div data-testid="task-editor-starts-at">
-                <FormDateTime
-                  form={form}
-                  id="startsAt"
-                  name={t("task.fields.starts_at.label")}
-                  placeholder={t("task.fields.starts_at.placeholder")}
-                  allowEmpty
-                  onChange={updateSlot("startsAt")}
-                />
+            {config.timeline && (
+              <div className="grid grid-cols-2 gap-x-4 max-md:grid-cols-1">
+                <div data-testid="task-editor-starts-at">
+                  <FormDateTime
+                    form={form}
+                    id="startsAt"
+                    name={t("task.fields.starts_at.label")}
+                    placeholder={t("task.fields.starts_at.placeholder")}
+                    allowEmpty
+                    onChange={updateSlot("startsAt")}
+                  />
+                </div>
+                <div data-testid="task-editor-ends-at">
+                  <FormDateTime
+                    form={form}
+                    id="endsAt"
+                    name={t("task.fields.ends_at.label")}
+                    placeholder={t("task.fields.ends_at.placeholder")}
+                    allowEmpty
+                    onChange={updateSlot("endsAt")}
+                  />
+                </div>
               </div>
-              <div data-testid="task-editor-ends-at">
-                <FormDateTime
-                  form={form}
-                  id="endsAt"
-                  name={t("task.fields.ends_at.label")}
-                  placeholder={t("task.fields.ends_at.placeholder")}
-                  allowEmpty
-                  onChange={updateSlot("endsAt")}
-                />
-              </div>
-            </div>
+            )}
 
             {/* FormFieldWrapper owns the label (05-typography rule 7). The container is used directly, not through
                 FormBlockNote, because a saved task autosaves through onContentChange (06-blocknote "container used

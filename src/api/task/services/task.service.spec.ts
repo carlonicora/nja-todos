@@ -25,6 +25,7 @@ const sourceMeta = { type: "sources", endpoint: "sources", nodeName: "source", l
 
 const config: TodosModuleConfig = {
   taskPath: () => "/x",
+  timeline: true,
   relationships: [
     {
       key: "project",
@@ -440,6 +441,66 @@ describe("TaskService", () => {
       storeSlot({ name: "B" });
       await service.patchFromDTO({ data: write({ name: "B" }) });
       expect(events(TodosEvent.TaskUpdated)[0][1]).toMatchObject({ changes: ["name"] });
+    });
+  });
+
+  describe("without the timeline", () => {
+    const offConfig: TodosModuleConfig = { ...config, timeline: undefined };
+    const slot = { startsAt: "2026-12-07T09:00:00.000Z", endsAt: "2026-12-07T10:00:00.000Z" };
+    const write = (attributes: Record<string, unknown>): JsonApiDTOData => ({
+      type: "tasks",
+      id: "t1",
+      attributes,
+      relationships: {},
+    });
+
+    beforeEach(() => {
+      descriptor = buildTaskDescriptor(offConfig);
+      service = new TaskService(
+        jsonApi as any,
+        repo as any,
+        queue as any,
+        cls as any,
+        emitter as any,
+        descriptor,
+        offConfig,
+        { loadRoles: vi.fn() } as any,
+        rbac as any,
+      );
+    });
+
+    it.each([
+      ["a slot", slot],
+      ["only a start", { startsAt: slot.startsAt }],
+      ["only an end", { endsAt: slot.endsAt }],
+    ])("refuses %s on every write", async (_name, attributes) => {
+      const data = write({ name: "A", ...attributes });
+      for (const call of [
+        () => service.createFromDTO({ data }),
+        () => service.putFromDTO({ data }),
+        () => service.patchFromDTO({ data }),
+      ])
+        await expect(call()).rejects.toBeInstanceOf(BadRequestException);
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(repo.put).not.toHaveBeenCalled();
+      expect(repo.patch).not.toHaveBeenCalled();
+    });
+
+    it("writes the rest of a task, and never touches a stored slot", async () => {
+      await service.createFromDTO({ data: write({ name: "A", startsAt: null, endsAt: null }) });
+      await service.putFromDTO({ data: write({ name: "A" }) });
+      await service.patchFromDTO({ data: write({ name: "B", startsAt: null }) });
+      expect(repo.patch).toHaveBeenCalledWith({ id: "t1", name: "B" });
+      for (const written of [repo.create, repo.put, repo.patch])
+        for (const field of ["startsAt", "endsAt"]) expect(written.mock.calls[0][0]).not.toHaveProperty(field);
+    });
+
+    it("refuses a date window and answers a list without one", async () => {
+      const query = { windowFrom: "2026-12-04", windowTo: "2027-01-14" };
+      await expect(service.find({ query })).rejects.toBeInstanceOf(BadRequestException);
+      expect(repo.findFiltered).not.toHaveBeenCalled();
+      await service.find({ query: {} });
+      expect(repo.findFiltered).toHaveBeenCalledTimes(1);
     });
   });
 

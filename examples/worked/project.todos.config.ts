@@ -5,4 +5,5 @@ configureTodos({
   relationships: [{ key: "project", module: () => Modules.Project, cardinality: "one", project: true }],
   taskPath: (task) => `/tasks?task=${task.id}`,
   pageUrl: "/tasks",
+  timeline: true,
 });

@@ -62,6 +62,22 @@ function validateConfig(config: TodosModuleConfig): void {
   }
 }
 
+/** The planned slot, with `timeline: true` only: without it no reader of the descriptor (the API, the assistant) knows it. */
+const SLOT_FIELDS = {
+  startsAt: {
+    type: "datetime",
+    sortable: true,
+    description:
+      "When the planned work starts. Set together with endsAt, and before it. Send an ISO 8601 instant with its offset.",
+  },
+  endsAt: {
+    type: "datetime",
+    sortable: true,
+    description:
+      "When the planned work ends. Set together with startsAt, and after it. Send an ISO 8601 instant with its offset.",
+  },
+} as const;
+
 /** Options for a descriptor built outside TodosModule.forRoot. */
 export type TodosDescriptorOptions = {
   /**
@@ -158,18 +174,7 @@ export function buildTaskDescriptor(
         description: "Priority: high, medium or low; absent when none.",
       },
       dueDate: { type: "date", sortable: true, description: "Calendar date the task is due." },
-      startsAt: {
-        type: "datetime",
-        sortable: true,
-        description:
-          "When the planned work starts. Set together with endsAt, and before it. Send an ISO 8601 instant with its offset.",
-      },
-      endsAt: {
-        type: "datetime",
-        sortable: true,
-        description:
-          "When the planned work ends. Set together with startsAt, and after it. Send an ISO 8601 instant with its offset.",
-      },
+      ...(config.timeline ? SLOT_FIELDS : {}),
       completed: { type: "boolean", default: false, description: "Whether the task is done." },
     },
     computed: {

@@ -14,7 +14,7 @@ type Exact<T, K extends readonly string[]> = [Exclude<keyof T, K[number]>] exten
   : false;
 
 export const DOCUMENTED_OPTIONS = {
-  apiModule: ["relationships", "taskPath", "catalogue", "decorators", "imports"],
+  apiModule: ["relationships", "taskPath", "timeline", "catalogue", "decorators", "imports"],
   apiRelationship: [
     "key",
     "model",
@@ -31,7 +31,7 @@ export const DOCUMENTED_OPTIONS = {
     "reverse",
   ],
   apiDecorators: ["controller", "routes", "relatedList"],
-  webConfig: ["relationships", "taskPath", "pageUrl"],
+  webConfig: ["relationships", "taskPath", "pageUrl", "timeline"],
   webRelationship: ["key", "module", "cardinality", "required", "immutable", "readOnly", "dtoKey", "label", "project"],
   webUi: ["selectors", "useEditorProps", "linkPicker"],
   webTaskModule: ["feature", "pageUrl"],
