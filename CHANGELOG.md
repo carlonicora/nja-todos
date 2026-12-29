@@ -1,3 +1,9 @@
+## [1.6.0](https://github.com/carlonicora/nja-todos/compare/v1.5.0...v1.6.0) (2026-12-29)
+
+### 🚀 Features
+
+* the Timeline view and a task's start and end are off unless the app sets timeline: true, in TodosModule.forRoot and in configureTodos; without it the web shows neither the view nor the two fields, a task has no startsAt and endsAt in the API or for the assistant, and a request that sends them or a date window is refused with 400; stored dates are kept; an app that used the timeline of 1.5.0 must set the option ([0f7f10e](https://github.com/carlonicora/nja-todos/commit/0f7f10e61ae33f0e36190734ce046c098bcfb832))
+
 ## [1.5.0](https://github.com/carlonicora/nja-todos/compare/v1.4.0...v1.5.0) (2026-12-29)
 
 ### 🚀 Features
