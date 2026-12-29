@@ -1,3 +1,9 @@
+## [1.5.0](https://github.com/carlonicora/nja-todos/compare/v1.4.0...v1.5.0) (2026-12-29)
+
+### 🚀 Features
+
+* a task can have a start and an end, and a Timeline view next to the list and the matrix shows tasks as bars over two weeks, six weeks or six months, in rows by the links flagged project: true in configureTodos; dragging a bar with a mouse or a pen moves the task, dragging an edge changes one of its dates, and a task with only a due date is a one-day bar; the API refuses a start without an end or an end that is not after the start, and the task lists take windowFrom and windowTo; closing the editor waits for a running save, so the view behind reloads what was saved; two tasks created in a row no longer get the same id, which had the second one refused; requires @carlonicora/nextjs-jsonapi 6.69.0 ([238f75a](https://github.com/carlonicora/nja-todos/commit/238f75ac61e860ad22bbd18592d5d74d05f52bfb))
+
 ## [1.4.0](https://github.com/carlonicora/nja-todos/compare/v1.3.1...v1.4.0) (2026-12-28)
 
 ### 🚀 Features
