@@ -1,3 +1,9 @@
+## [1.7.0](https://github.com/carlonicora/nja-todos/compare/v1.6.0...v1.7.0) (2026-12-30)
+
+### 🚀 Features
+
+* a task list read takes a total ref and fills it with the number of tasks that match, in TaskService.findMany, findManyByRelated and findManyByUser; web/core exports isTaskOverdue and dueDateDay, so an app marks a late task by the same rule as the task list ([2594c34](https://github.com/carlonicora/nja-todos/commit/2594c34442572bf1ce587d94f52cec8a064fce0a))
+
 ## [1.6.0](https://github.com/carlonicora/nja-todos/compare/v1.5.0...v1.6.0) (2026-12-29)
 
 ### 🚀 Features
