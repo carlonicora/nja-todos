@@ -78,6 +78,22 @@ describe("TaskService", () => {
     expectCall({ next, previous: prev });
   });
 
+  it("passes the total ref of a list read to callApi", async () => {
+    const total = {};
+    await TaskService.findMany({ total });
+    await TaskService.findManyByRelated({ key: "campaign", id: "c1", total });
+    await TaskService.findManyByUser({ userId: "u1", total });
+    expect(callApi.mock.calls).toHaveLength(3);
+    for (const call of callApi.mock.calls) expect((call[0] as { total?: unknown }).total).toBe(total);
+
+    callApi.mockClear();
+    await TaskService.findMany({});
+    await TaskService.findManyByRelated({ key: "campaign", id: "c1" });
+    await TaskService.findManyByUser({ userId: "u1" });
+    expect(callApi.mock.calls).toHaveLength(3);
+    for (const call of callApi.mock.calls) expect((call[0] as { total?: unknown }).total).toBeUndefined();
+  });
+
   it("findManyByRelated rejects a key that is not configured", async () => {
     await expect(TaskService.findManyByRelated({ key: "nope", id: "c1" })).rejects.toThrow(
       'nja-todos: no relationship "nope" is configured',

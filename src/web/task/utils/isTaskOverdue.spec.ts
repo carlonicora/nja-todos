@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import * as core from "../../core";
+import { dueDateDay } from "./dueDate";
 import { isTaskOverdue } from "./isTaskOverdue";
 
 // Same rule as the API's `overdue` filter (task.repository.ts TASK_OVERDUE_RULE):
@@ -36,5 +38,10 @@ describe("isTaskOverdue", () => {
   it("no due date, or no clock yet (server render), is not overdue", () => {
     expect(isTaskOverdue({ dueDate: undefined, completed: false }, now)).toBe(false);
     expect(isTaskOverdue({ dueDate: new Date("2026-11-20"), completed: false }, undefined)).toBe(false);
+  });
+
+  it("is exported from web/core with dueDateDay", () => {
+    expect(core.isTaskOverdue).toBe(isTaskOverdue);
+    expect(core.dueDateDay).toBe(dueDateDay);
   });
 });

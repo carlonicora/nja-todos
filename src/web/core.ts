@@ -5,6 +5,8 @@ export type { TaskInterface, TaskInput, TaskLinkedEntity } from "./task/data/Tas
 export { TaskFields } from "./task/data/TaskFields";
 export { TaskService } from "./task/data/TaskService";
 export type { TaskListParams } from "./task/data/TaskService";
+export { dueDateDay } from "./task/utils/dueDate";
+export { isTaskOverdue } from "./task/utils/isTaskOverdue";
 
 export { TaskComment } from "./taskcomment/data/TaskComment";
 export type { TaskCommentInterface, TaskCommentInput } from "./taskcomment/data/TaskCommentInterface";

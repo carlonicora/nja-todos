@@ -871,6 +871,8 @@ configureTodosUi({ linkPicker: LinkPicker });
 
 - `configureTodos`, `getTodosConfig`, `getLinkedLabel` (the text of a linked record, by its `label` option), `getProjectRelationships` (the links flagged `project`), and the types `TaskScope`, `TodosWebConfig`, `TodosWebRelationshipConfig`
 - `Task`, `TaskInterface`, `TaskInput`, `TaskFields`, `TaskService`, `TaskListParams`
+- `isTaskOverdue(task, now)`: true when the task is not completed and its due date is before today; false while `now` is undefined (server render)
+- `dueDateDay(dueDate)`: the calendar day of a due date as `YYYY-MM-DD`, the same in every time zone
 - `TaskComment`, `TaskCommentInterface`, `TaskCommentInput`, `TaskCommentService`
 - `TaskModule`, `TaskCommentModule`
 - the shared constants: `TaskPriority`, `TODOS_MODULE_IDS`, `TASK_ENDPOINT`, `TASK_COMMENT_ENDPOINT`, `TaskCompletedFilter`, `TodosNotificationType`, `TodosEvent`

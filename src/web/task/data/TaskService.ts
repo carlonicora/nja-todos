@@ -6,6 +6,7 @@ import {
   Modules,
   type NextRef,
   type PreviousRef,
+  type TotalRef,
 } from "@carlonicora/nextjs-jsonapi/core";
 import type { TaskCompletedFilter } from "../../../shared/task.completed.filter";
 import {
@@ -27,6 +28,8 @@ export type TaskListParams = {
   sort?: string;
   next?: NextRef;
   prev?: PreviousRef;
+  /** Filled with the response's meta.total. */
+  total?: TotalRef;
 } & TaskWindow;
 
 /** The first and last calendar day to read tasks for: both or neither. */
@@ -65,6 +68,7 @@ export class TaskService extends AbstractService {
       endpoint: endpoint.generate(),
       next: params.next,
       previous: params.prev,
+      total: params.total,
       suppressGlobalError: true,
     });
   }
@@ -84,6 +88,7 @@ export class TaskService extends AbstractService {
       endpoint: endpoint.generate(),
       next: params.next,
       previous: params.prev,
+      total: params.total,
       suppressGlobalError: true,
     });
   }
@@ -105,6 +110,7 @@ export class TaskService extends AbstractService {
       endpoint: endpoint.generate(),
       next: params.next,
       previous: params.prev,
+      total: params.total,
       suppressGlobalError: true,
     });
   }
