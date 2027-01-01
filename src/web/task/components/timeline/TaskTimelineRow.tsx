@@ -13,7 +13,7 @@ import { projectColor } from "../../timeline/projectColor";
 import type { TaskSpan } from "../../timeline/taskSpan";
 import { NO_PROJECT_KEY, TimelineRow } from "../../timeline/timelineGroups";
 import type { BarLayout } from "../../timeline/timelineLayout";
-import { LANE_HEIGHT, LANE_PADDING, TaskTimelineBar } from "./TaskTimelineBar";
+import { laneTop, lanesHeight, TaskTimelineBar } from "./TaskTimelineBar";
 import { LANES_CELL, LEFT_CELL, TimelineBackground, useShortDay } from "./TaskTimelineHeader";
 
 /** A dragged bar's new first and last day: a leaf, because the date formatter may suspend. */
@@ -78,7 +78,7 @@ export function TaskTimelineRow({
           </div>
         </div>
       )}
-      <div className={LANES_CELL} style={{ minHeight: lanes * LANE_HEIGHT + 2 * LANE_PADDING }}>
+      <div className={LANES_CELL} style={{ minHeight: lanesHeight(lanes) }}>
         <TimelineBackground window={window} dayWidth={dayWidth} now={now} />
         {bars.map((resting) => {
           const { task } = resting;
@@ -99,8 +99,8 @@ export function TaskTimelineRow({
               {dragging && (
                 // Beside the bar, not in it: the bar clips its children.
                 <span
-                  className="bg-card text-muted-foreground pointer-events-none absolute z-30 rounded-sm px-1 text-xs whitespace-nowrap"
-                  style={{ insetInlineStart: bar.left, top: bar.lane * LANE_HEIGHT + LANE_PADDING - 16 }}
+                  className="bg-card text-muted-foreground pointer-events-none absolute z-30 -translate-y-full rounded-sm px-1 text-xs whitespace-nowrap"
+                  style={{ insetInlineStart: bar.left, top: laneTop(bar.lane) }}
                 >
                   <Suspense fallback={null}>
                     <DragDates span={bar.span} />

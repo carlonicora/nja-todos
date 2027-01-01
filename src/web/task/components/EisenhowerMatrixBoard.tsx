@@ -59,12 +59,12 @@ export function EisenhowerMatrixBoard({ tasks, dataRetriever, headerControl, sco
   return (
     <div className={cn("flex flex-col", headerControl ? "" : "gap-4")}>
       {headerControl ? (
-        <div className="bg-card text-primary flex w-full items-center justify-between gap-x-2 rounded-t-lg border-b p-4 font-bold max-md:flex-wrap max-md:gap-y-2">
+        <div className="bg-card text-primary flex w-full flex-wrap items-center justify-between gap-2 rounded-t-lg border-b p-4 font-bold">
           <h2 className="text-muted-foreground flex items-center gap-x-2 text-xl font-light whitespace-nowrap">
-            {Icon && <Icon className="text-primary h-6 w-6" />}
+            {Icon && <Icon className="text-[color:var(--title-icon-color,var(--primary))] h-6 w-6" />}
             {t(`task.eisenhower_matrix`)}
           </h2>
-          <div className="flex items-center gap-x-2 max-md:flex-wrap max-md:gap-y-2">
+          <div className="flex flex-wrap items-center gap-2">
             {headerControl}
             <TaskCreateButton />
             {dataRetriever && <ContentTableSearch data={dataRetriever} />}

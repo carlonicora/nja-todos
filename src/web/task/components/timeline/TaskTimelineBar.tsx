@@ -9,8 +9,13 @@ import type { ProjectColorClasses } from "../../timeline/projectColor";
 import { type BarLayout, MIN_HANDLE_SPAN } from "../../timeline/timelineLayout";
 import { isTaskOverdue } from "../../utils/isTaskOverdue";
 
-export const LANE_HEIGHT = 36;
-export const LANE_PADDING = 4;
+/** Px above the first lane and below the last one, and half the space between two bars. */
+const LANE_PADDING = 4;
+/** A bar (h-8) and the space around it. It follows the text size: 36 px with a root font of 14 px. */
+const LANE_HEIGHT = `(2rem + ${2 * LANE_PADDING}px)`;
+
+export const laneTop = (lane: number) => `calc(${lane} * ${LANE_HEIGHT} + ${LANE_PADDING}px)`;
+export const lanesHeight = (lanes: number) => `calc(${lanes} * ${LANE_HEIGHT} + ${2 * LANE_PADDING}px)`;
 
 const HANDLE_WIDTH = 6;
 /** Where the checkbox can be drawn, from the bar's start: 7 to 21 px with a root font of 14 px, 8 to 24 px with 16 px. */
@@ -68,10 +73,10 @@ export function TaskTimelineBar({
         "focus-visible:ring-ring absolute flex h-8 cursor-pointer items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs outline-none select-none focus-visible:ring-2",
         color.bar,
         draggable && (dragging ? "cursor-grabbing" : "cursor-grab"),
-        task.completed && "opacity-50",
+        task.completed && "opacity-75",
         dimmed && "pointer-events-none opacity-50",
       )}
-      style={{ insetInlineStart: bar.left, width: bar.width, top: bar.lane * LANE_HEIGHT + LANE_PADDING }}
+      style={{ insetInlineStart: bar.left, width: bar.width, top: laneTop(bar.lane) }}
       {...(draggable ? handlers(task, span, "move") : {})}
       onClick={() => onOpen(task)}
       onKeyDown={(event) => {

@@ -216,6 +216,12 @@ describe("useTaskTableStructure", () => {
     expect(screen.queryByTestId("eisenhower-icon")).not.toBeInTheDocument();
   });
 
+  it("the name column keeps its width and wraps", () => {
+    const { result } = renderHook(() => useTaskTableStructure({ data: [], fields: [TaskFields.name] }));
+
+    expect(result.current.columns[0].meta).toEqual({ className: "w-96 list-cell-wrap" });
+  });
+
   it("the links column is omitted when the scope is the only relationship", () => {
     const { result } = renderHook(() =>
       useTaskTableStructure({

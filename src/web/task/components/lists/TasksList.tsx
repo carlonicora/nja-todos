@@ -86,13 +86,13 @@ export function TasksList({ scope, user, type, headerControl, fullWidth, limit, 
     : t(`entities.tasks`, { count: 2 });
 
   const filters = user ? (
-    <div className="flex items-center gap-x-2 max-md:flex-wrap max-md:gap-y-2">
+    <div className="flex flex-wrap items-center gap-2 justify-end">
       <TaskListFilters data={data} overdue={overdueParam.overdue} onOverdueChange={overdueParam.setOverdue} />
       {headerControl}
       <TaskCreateButton />
     </div>
   ) : (
-    <div className="flex items-center gap-x-2 max-md:flex-wrap max-md:gap-y-2">
+    <div className="flex flex-wrap items-center gap-2 justify-end">
       {headerControl}
       <TaskListFilters data={data} overdue={overdueParam.overdue} onOverdueChange={overdueParam.setOverdue} />
     </div>

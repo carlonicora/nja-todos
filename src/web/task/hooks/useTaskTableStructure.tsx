@@ -302,7 +302,7 @@ export const useTaskTableStructure: UseTableStructureHook<TaskInterface, TaskFie
       id: "name",
       accessorKey: "name",
       header: t(`task.fields.name.label`),
-      meta: { className: "w-96" },
+      meta: { className: "w-96 list-cell-wrap" },
       cell: ({ row }: { row: TableContent<TaskInterface> }) => {
         const task: TaskInterface = row.original.jsonApiData;
         return (

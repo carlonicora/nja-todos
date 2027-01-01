@@ -54,7 +54,7 @@ export function TaskListFilters({ data, overdue, onOverdueChange }: TaskListFilt
   );
 
   return (
-    <div className="flex items-center gap-x-2 max-md:flex-wrap max-md:gap-y-2">
+    <div className="flex flex-wrap items-center gap-2">
       <div className={SWITCH_ROW}>
         <Switch
           id="completed-filter"

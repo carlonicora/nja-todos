@@ -87,7 +87,8 @@ describe("TaskTimelineBar", () => {
     expect(element).toHaveAttribute("data-kind", "slot");
     expect(element.style.insetInlineStart).toBe("50px");
     expect(element.style.width).toBe("160px");
-    expect(element.style.top).toBe("40px");
+    // The second lane: 40 px with a root font of 14 px, and it follows the text size as the bar does.
+    expect(element.style.top).toBe("calc(12px + 2rem)");
     expect(element).toHaveClass("bg-red-500/20");
 
     const span = element.firstElementChild as HTMLElement;
@@ -169,7 +170,7 @@ describe("TaskTimelineBar", () => {
 
   it("a completed task is faded, struck through and does not drag", () => {
     const { element } = renderBar({ task: makeTask({ completed: true }) });
-    expect(element).toHaveClass("opacity-50");
+    expect(element).toHaveClass("opacity-75");
     expect(screen.getByText("Meet the joiner")).toHaveClass("line-through");
     expect(check()).toBeChecked();
     expect(handle("start")).toBeNull();
