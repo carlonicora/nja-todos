@@ -1,3 +1,9 @@
+## [1.7.1](https://github.com/carlonicora/nja-todos/compare/v1.7.0...v1.7.1) (2027-01-01)
+
+### 🐛 Bug Fixes
+
+* the task filters and buttons go to a new line when they do not fit, at every width and not only on phones; the rows of the timeline grow with the text size, so large text no longer overlaps; a completed task in the timeline is less faded; the task title column carries the class list-cell-wrap, for the app to style ([b54d1c3](https://github.com/carlonicora/nja-todos/commit/b54d1c3bfe4ca746045d01861a40d2d2e4747222))
+
 ## [1.7.0](https://github.com/carlonicora/nja-todos/compare/v1.6.0...v1.7.0) (2026-12-30)
 
 ### 🚀 Features
